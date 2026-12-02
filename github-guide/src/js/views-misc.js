@@ -184,7 +184,7 @@
         return;
       }
       GG.store.resetProgress();
-      GG.toast('Progress erased');
+      GG.toast('Progress erased. Your notes and record are kept.');
       GG.app.rerender();
     } }, 'Erase all progress');
 
@@ -223,7 +223,14 @@
           try { GG.store.importText(importBox.value.trim()); GG.toast('Progress merged'); GG.app.rerender(); }
           catch (e) { GG.toast('That text is not a progress export from this guide.'); }
         } }, 'Merge this in'))),
-      h('section.stack', null, h('h2', null, 'Start over'), h('div', null, resetBtn)));
+      h('section.stack', { style: 'max-width:40rem' },
+        h('h2', null, 'Notes and record'),
+        h('p.small.muted', null, 'What you wrote in the lessons, and a dated list of what you finished, are on their own page, where you can download both.'),
+        h('div', null, h('a.btn.sm', { href: '#notes' }, GG.icon('pencil'), 'Open notes and record'))),
+      h('section.stack', { style: 'max-width:40rem' },
+        h('h2', null, 'Start over'),
+        h('p.small.muted', null, 'This clears what you have finished: lessons, quiz answers, labs, drills, flashcards and the capstone project. Your notes and your learning record are kept.'),
+        h('div', null, resetBtn)));
   };
 
   // ---------------------------------------------------------------- placement
