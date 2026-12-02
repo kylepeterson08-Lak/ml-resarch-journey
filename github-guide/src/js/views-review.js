@@ -148,7 +148,12 @@
       var cards = pool();
       var due = cards.filter(function (c) { var r = GG.store.card(c.id); return r && r.due <= today; });
       var fresh = cards.filter(function (c) { return !GG.store.card(c.id); });
-      var queue = due.slice(0, 10).concat(fresh.slice(0, Math.max(0, 10 - due.length))), at = 0, right = 0;
+      // The Today page may have sent the learner here for a round of a set size (see views-today.js).
+      // The request is used once, and only if it was made in the last ten minutes.
+      var asked = GG.todayHint && GG.todayHint.kind === 'cards' && Date.now() - GG.todayHint.t < 600000 ? GG.todayHint.count : 0;
+      if (asked) GG.todayHint = null;
+      var size = asked || 10;
+      var queue = due.slice(0, size).concat(fresh.slice(0, Math.max(0, size - due.length))), at = 0, right = 0;
 
       function done() {
         counts();
@@ -159,7 +164,8 @@
             ? 'Cards you knew move to a longer gap. Cards you missed come back today.'
             : 'You are caught up on this set. Come back tomorrow, or pick another track above.'),
           h('div.row', null,
-            h('button.btn.primary', { type: 'button', onclick: session }, 'Another round'),
+            asked ? h('a.btn.primary', { href: '#today' }, GG.icon('calendar'), 'Back to today’s session') : null,
+            h('button.btn' + (asked ? '' : '.primary'), { type: 'button', onclick: session }, 'Another round'),
             h('a.btn', { href: '#glossary' }, 'Browse the glossary'))));
       }
 
