@@ -86,7 +86,7 @@
       l.terms.forEach(function (t) { out.push({ kind: 'Term', title: t.term, text: GG.plain(t.def), route: l.id, w: 2 }); });
       l.commands.forEach(function (c) { out.push({ kind: 'Command', title: c.cmd, text: GG.plain(c.does), route: l.id, w: 2 }); });
     });
-    GG.data.labs.forEach(function (l) { out.push({ kind: 'Lab', title: l.title, text: GG.plain(l.intro), route: l.id, w: 1 }); });
+    GG.data.labs.forEach(function (l) { out.push({ kind: l.kind === 'incident' ? 'Incident' : 'Lab', title: l.title, text: GG.plain(l.intro), route: l.id, w: 1 }); });
     [
       ['today', 'Today', 'A ready-made study session for the time you have: a lesson part, review cards and one practice step'],
       ['lab', 'Practice lab', 'A terminal with a simulated Git repository and a live commit graph'],
@@ -159,8 +159,16 @@
       Object.keys(rec.quiz || {}).forEach(function (k) { if (rec.quiz[k]) quizRight++; });
     });
     Object.keys(progress.cards).forEach(function (k) { if (progress.cards[k].box >= 3) strong++; });
-    var labsDone = Object.keys(progress.labs).filter(function (id) { return GG.app.lab(id); }).length;
+    var labsDone = 0, incidentsDone = 0;
+    Object.keys(progress.labs).forEach(function (id) {
+      var lab = GG.app.lab(id);
+      if (!lab || lab.free) return;
+      if (lab.kind === 'incident') incidentsDone++; else labsDone++;
+    });
     var drillsDone = Object.keys(progress.drills).filter(function (id) { return GG.app.drill(id); }).length;
+    var challengesDone = Object.keys(progress.challenges || {}).filter(function (id) { return GG.app.lab(id); }).length;
+    var chapters = (GG.data.capstone && GG.data.capstone.chapters) || [];
+    var chaptersDone = chapters.filter(function (c) { return (progress.capstone || {})[c.id]; }).length;
 
     function tile(value, of, label) {
       return h('div.card.tile', null, h('p.tile-num', null, String(value), h('span.muted', null, ' / ' + of)), h('p.small.muted', null, label));
@@ -197,6 +205,9 @@
         tile(doneLessons, counts.lessons, 'lessons complete'),
         tile(quizRight, counts.quiz, 'quiz questions right'),
         tile(labsDone, counts.labs, 'labs finished'),
+        tile(challengesDone, counts.labs + (counts.incidents || 0), 'labs done as a challenge'),
+        counts.incidents ? tile(incidentsDone, counts.incidents, 'incidents handled') : null,
+        chapters.length ? tile(chaptersDone, chapters.length, 'capstone chapters') : null,
         tile(drillsDone, counts.drills, 'drills run'),
         tile(strong, counts.terms + counts.commands, 'flashcards well learned')),
       h('section.stack', null,
@@ -325,12 +336,18 @@
         ] })),
       h('section.stack.prose', null,
         h('h2', null, 'What is in it'),
-        h('p', null, c.lessons + ' lessons in ' + c.tracks + ' tracks, about ' + c.words.toLocaleString() + ' words. ' + c.quiz + ' quiz questions, ' + c.labs + ' guided labs, ' + c.drills + ' drills, ' + c.terms + ' glossary terms and ' + c.commands + ' cheat-sheet entries. The glossary, the cheat sheet and the flashcards are generated from the lessons, so they cannot fall out of step.'),
-        h('p', null, 'Two parts of the guide are small programs in their own right. The practice lab simulates Git, including three-way merges, interactive rebase, ignore rules and GitHub\u2019s file size limit. The Workflow reader parses a GitHub Actions file and checks it against the risks the lessons describe. Both run entirely in your browser, and both are tested on every push.'),
+        h('p', null, c.lessons + ' lessons in ' + c.tracks + ' tracks, about ' + c.words.toLocaleString() + ' words. ' + c.quiz + ' quiz questions, ' + c.labs + ' guided labs, ' + (c.incidents ? c.incidents + ' incident simulations, ' : '') + (c.capstoneSteps ? 'a capstone project of ' + c.capstoneSteps + ' steps, ' : '') + c.drills + ' drills, ' + c.terms + ' glossary terms and ' + c.commands + ' cheat-sheet entries. The glossary, the cheat sheet and the flashcards are generated from the lessons, so they cannot fall out of step.'),
+        h('p', null, 'Two parts of the guide are small programs in their own right. The practice lab simulates Git, including three-way merges, interactive rebase, ignore rules and GitHub\u2019s file size limit. It draws every change on a moving graph, says in a sentence what each command did, and can undo anything. The Workflow reader parses a GitHub Actions file and checks it against the risks the lessons describe. Both run entirely in your browser, and both are tested on every push.'),
         h('h2', null, 'Accessibility'),
-        h('p', null, 'Built to WCAG 2.2 AA targets. Text and control colors are checked for contrast by an automated test in both themes. Everything works from a keyboard with a visible focus ring. Nothing depends on color alone: every track has a letter, every status has a word. Diagrams carry a text version. Text size, spacing, contrast, motion and typeface are adjustable under Display. If something gets in your way, that is a defect, and an issue on the repository is welcome.'),
+        h('p', null, 'Built to WCAG 2.2 AA targets. Text and control colors are checked for contrast by an automated test in both themes. Everything works from a keyboard with a visible focus ring. Nothing depends on color alone: every track has a letter, every status has a word. Diagrams carry a text version, and what moves on the commit graph is also said in words. With reduced motion the graph changes without moving. Text size, spacing, contrast, motion and typeface are adjustable under Display. If something gets in your way, that is a defect, and an issue on the repository is welcome.'),
         h('h2', null, 'Privacy'),
-        h('p', null, 'Your progress stays in your browser. In a Claude viewer it is also kept in a private per-account store so your devices agree. Nothing is sent to the author. The legible typefaces load from Google Fonts; choose System under Display to make no outside request at all.'),
+        h('p', null, 'Your progress, your notes and your learning record stay in your browser. In a Claude viewer they are also kept in a private per-account store so your devices agree. The capstone project\u2019s repository stays on the device you used. The legible typefaces load from Google Fonts; choose System under Display to make no outside request at all.'),
+        h('p', null, 'Three things send text out of the page, each only when you press its button:'),
+        h('ul', null,
+          h('li', null, h('strong', null, 'Asking the tutor. '), 'Offered only inside a Claude viewer. \u201cAsk about this lesson\u201d sends your question and the lesson\u2019s text to Claude on your own account. \u201cWhy did that happen?\u201d in the practice lab sends the command, its output and the state of the simulated repository, which includes any file names, branch names and commit messages you typed there.'),
+          h('li', null, h('strong', null, 'Flagging a part as unclear. '), 'Offered only inside a Claude viewer. The button opens the viewer\u2019s comment box on that part. A comment you send there goes to whoever maintains this copy of the guide.'),
+          h('li', null, h('strong', null, 'Reading aloud. '), 'Inside a Claude viewer, Listen sends the lesson\u2019s text to be spoken in a Claude voice. Anywhere else it uses the voice built into your browser, and whether that voice works on your device or through its maker\u2019s servers is up to the browser.')),
+        h('p', null, 'Downloads of your notes and record are made in your browser and saved where you choose. On plain hosting, such as GitHub Pages or the single offline file, there is no tutor and no comment box, and nothing you write leaves the page.'),
         h('h2', null, 'Limits'),
         h('p', null, GG.data.site.disclaimer + ' GitHub changes often. When the interface disagrees with a lesson, trust the interface and the linked official documentation, and treat the difference as a pull request waiting to be opened.'),
         h('p.small.muted.mono', null, 'version ' + b.version + (b.commit ? ' · commit ' + b.commit : '') + ' · built ' + b.date + ' · content reviewed ' + GG.data.site.reviewed)));
