@@ -5,9 +5,12 @@
  * none of these exist, and the guide falls back to what every browser has.
  * Inside a Claude artifact viewer, `window.claude.use(name)` may offer:
  *
- *   tts     read a lesson aloud in a clear voice
- *   sample  answer a question about the lesson you are reading
- *   db      keep your progress with your account, so phone and laptop agree
+ *   tts        read a lesson aloud in a clear voice
+ *   sample     answer a question about the lesson you are reading, and
+ *              explain what just happened in the practice terminal
+ *   db         keep your progress with your account, so phone and laptop agree
+ *   comments   send a note about one part of a lesson to the guide's author
+ *   downloads  save your notes and learning record as a file
  *
  * Each one is requested, may come back null, and the interface only shows
  * a control once the thing behind it is real.
@@ -25,7 +28,12 @@
     }
   }
 
-  var platform = (GG.platform = { ask: null, sync: 'off', onReady: [] });
+  var platform = (GG.platform = { ask: null, explain: null, feedback: null, sync: 'off', onReady: [] });
+
+  // The tutor's hard questions ask for this model by name, at the most thinking a
+  // page may request. Where it cannot answer, the host falls back to its most
+  // capable tier and the reply says which one answered.
+  var DEEP = { model: 'claude-fable-5-2', effort: 'high', modelTier: 'complex' };
 
   function notify() {
     platform.onReady.forEach(function (fn) { try { fn(); } catch (e) { /* a listener must not break the others */ } });
@@ -140,8 +148,91 @@
         modelTier: 'default'
       }).then(function (res) { return res.text; });
     };
+
+    /**
+     * Explain what just happened in the practice terminal, from the real state of
+     * the simulated repository. facts: {lab, goal, command, output, state}.
+     * Resolves {text, model}: model is the named model when it answered, else ''.
+     */
+    platform.explain = function (facts, onText, signal) {
+      var prompt = [
+        'You are a patient Git tutor inside a practice lab. The learner ran a command in a simulated repository and wants to know why it did what it did.',
+        'Explain what happened and why, from the facts below. Then say the one next step that moves them toward the goal.',
+        'Rules: plain language, under 190 words, no headings. Short paragraphs, or a short list for steps.',
+        'Wrap commands, branch names and file names in backticks. Use only commands that appear in the facts or that plain Git supports. Never invent output.',
+        'If the command worked, say so and explain what changed. If the facts are not enough to be sure, say what to check.',
+        'The repository is a simulation that supports the common Git commands. Do not suggest tools outside Git and the GitHub CLI.',
+        '',
+        '--- FACTS ---',
+        'Lab: ' + (facts.lab || 'free play'),
+        facts.goal ? 'Goal of the current step: ' + facts.goal : '',
+        'Command: ' + facts.command,
+        'Output:',
+        facts.output || '(no output)',
+        '',
+        'Repository state after the command:',
+        facts.state,
+        '--- END FACTS ---'
+      ].filter(function (line) { return line !== ''; }).join('\n');
+      return sample(prompt, Object.assign({
+        onText: function (update) { onText(update.text); },
+        signal: signal
+      }, DEEP)).then(function (res) { return { text: res.text, model: res.modelApplied || '' }; });
+    };
     notify();
   });
+
+  // ---------------------------------------------------------------- feedback to the author
+
+  cap('comments').then(function (comments) {
+    if (!comments || typeof comments.openComposer !== 'function') return;
+    /**
+     * Open the host's comment box on one element of the page. The learner types
+     * there and sends it; the page itself posts nothing. Call from a click.
+     * Resolves true when the box opened.
+     */
+    platform.feedback = function (element) {
+      return comments.openComposer({ element: element }).then(function (res) { return !!(res && res.opened); }, function (err) {
+        if (err && (err.code === 'unavailable' || err.code === 'not_granted' || err.code === 'capability_disabled' || err.code === 'capability_removed')) {
+          platform.feedback = null;
+          notify();
+        }
+        return false;
+      });
+    };
+    notify();
+  });
+
+  // ---------------------------------------------------------------- save a file
+
+  var hostSave = null;
+  cap('downloads').then(function (downloads) {
+    if (downloads && typeof downloads.save === 'function') hostSave = downloads;
+  });
+
+  /**
+   * Offer a text file to the learner. Inside a host that manages downloads the
+   * host asks first; elsewhere the browser saves it directly.
+   * Resolves 'saved', 'declined' or 'failed'. Call from a click.
+   */
+  platform.save = function (filename, text) {
+    if (hostSave) {
+      return hostSave.save({ filename: filename, data: String(text) }).then(function () { return 'saved'; }, function (err) {
+        return err && err.code === 'declined' ? 'declined' : 'failed';
+      });
+    }
+    try {
+      var url = URL.createObjectURL(new Blob([String(text)], { type: 'text/plain;charset=utf-8' }));
+      var a = GG.h('a', { href: url, download: filename, style: 'display:none' });
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      return Promise.resolve('saved');
+    } catch (e) {
+      return Promise.resolve('failed');
+    }
+  };
 
   // ---------------------------------------------------------------- progress sync
 

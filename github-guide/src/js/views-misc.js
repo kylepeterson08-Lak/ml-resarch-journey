@@ -58,7 +58,8 @@
 
   GG.ui.openMore = function () {
     var links = [
-      ['drills', 'target', 'Drills'], ['workflow', 'file', 'Workflow reader'], ['cheatsheet', 'list', 'Cheat sheet'], ['glossary', 'az', 'Glossary'],
+      ['cards', 'cards', 'Flashcards'], ['capstone', 'peak', 'Capstone project'], ['drills', 'target', 'Drills'], ['workflow', 'file', 'Workflow reader'],
+      ['cheatsheet', 'list', 'Cheat sheet'], ['glossary', 'az', 'Glossary'], ['notes', 'pencil', 'Notes and record'],
       ['progress', 'chart', 'Progress'], ['placement', 'compass', 'Find your starting point'], ['about', 'layers', 'How this guide is built']
     ];
     var dlg = sheet('more', 'More', [
@@ -87,7 +88,10 @@
     });
     GG.data.labs.forEach(function (l) { out.push({ kind: 'Lab', title: l.title, text: GG.plain(l.intro), route: l.id, w: 1 }); });
     [
+      ['today', 'Today', 'A ready-made study session for the time you have: a lesson part, review cards and one practice step'],
       ['lab', 'Practice lab', 'A terminal with a simulated Git repository and a live commit graph'],
+      ['capstone', 'Capstone project', 'One continuous machine learning research project across all four tracks, saved between visits'],
+      ['notes', 'Notes and record', 'Your own notes on each lesson and a dated learning record you can download'],
       ['workflow', 'Workflow reader', 'Paste a GitHub Actions workflow YAML file to have it explained and checked for risks'],
       ['drills', 'Drills', 'Short incidents with decision points'],
       ['cards', 'Flashcards', 'Terms and commands on a spaced repetition schedule'],

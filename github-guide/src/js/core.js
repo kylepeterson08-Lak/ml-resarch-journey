@@ -154,7 +154,17 @@
     file: 'M7 3h7l5 5v13H7zM14 3v5h5',
     speaker: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11',
     chat: 'M4 5h16v11H9l-5 4z',
-    compass: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M15.5 8.5l-2 5-5 2 2-5z'
+    compass: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M15.5 8.5l-2 5-5 2 2-5z',
+    calendar: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4',
+    pencil: 'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3',
+    flag: 'M6 21V4M6 5h11l-2 4 2 4H6',
+    undo: 'M9 5L4 10l5 5M4 10h9a5 5 0 0 1 0 10h-3',
+    history: 'M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 8v4l3 2',
+    peak: 'M3 20l7-12 4 7 2-3 5 8z',
+    help: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17v.2',
+    download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+    bolt: 'M13 3L5 14h6l-1 7 8-11h-6z',
+    clock: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 7v5l3.5 2'
   };
 
   GG.icon = function (name) {

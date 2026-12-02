@@ -39,7 +39,9 @@
   }
 
   // places: where you stopped inside each lesson in Step view. Kept on this device only.
-  var state = { v: 1, prefs: Object.assign({}, DEFAULT_PREFS), progress: GG.progress.empty(), last: '', places: {} };
+  // capstone: the capstone project's repository and your place in it. Also this device only:
+  // it is a whole simulated repository, too large and too fast-changing to sync.
+  var state = { v: 1, prefs: Object.assign({}, DEFAULT_PREFS), progress: GG.progress.empty(), last: '', places: {}, capstone: null };
   var listeners = [];
   var persistent = true;
 
@@ -53,6 +55,7 @@
       state.progress = GG.progress.merge(GG.progress.empty(), saved.progress);
       state.last = saved.last || '';
       state.places = saved.places || {};
+      state.capstone = saved.capstone || null;
     } catch (e) {
       persistent = false;
     }
@@ -77,6 +80,23 @@
     var rec = state.progress.lessons[id];
     if (!rec) rec = state.progress.lessons[id] = { done: 0, seen: 0, quiz: {}, mission: {} };
     return rec;
+  }
+
+  /** The minutes the guide credits for a lesson, lab, drill or capstone chapter. */
+  function minutesOf(kind, id) {
+    var data = GG.data, found = null;
+    if (!data) return 0;
+    if (kind === 'lesson') found = data.lessons[id];
+    else if (kind === 'lab' || kind === 'challenge') found = (data.labs || []).filter(function (l) { return l.id === id; })[0];
+    else if (kind === 'drill') found = (data.drills || []).filter(function (d) { return d.id === id; })[0];
+    else if (kind === 'capstone') found = ((data.capstone || {}).chapters || []).filter(function (c) { return c.id === id; })[0];
+    return (found && found.minutes) || 0;
+  }
+
+  /** Add a line to the learning record: what was finished, when, and the minutes it is worth. */
+  function logEvent(kind, id, extra) {
+    var entry = Object.assign({ t: Date.now(), kind: kind, id: id, min: minutesOf(kind, id) }, extra || {});
+    state.progress.log = GG.progress.mergeLog(state.progress.log, [entry]);
   }
 
   try { window.localStorage.getItem(KEY); } catch (e) { persistent = false; }
@@ -106,7 +126,12 @@
 
     lesson: function (id) { return state.progress.lessons[id] || { done: 0, seen: 0, quiz: {}, mission: {} }; },
     markSeen: function (id) { lessonRec(id).seen = Date.now(); changed('seen'); },
-    setDone: function (id, done) { lessonRec(id).done = done ? Date.now() : 0; changed('lesson'); },
+    setDone: function (id, done) {
+      var rec = lessonRec(id), was = !!rec.done;
+      rec.done = done ? Date.now() : 0;
+      if (done && !was) logEvent('lesson', id);
+      changed('lesson');
+    },
     setQuiz: function (id, index, correct) {
       var rec = lessonRec(id);
       // a right answer, once given, stays right
@@ -124,9 +149,54 @@
     setDrill: function (id, best, of) {
       var old = state.progress.drills[id];
       if (!old || best >= old.best) state.progress.drills[id] = { best: best, of: of, ts: Date.now() };
+      if (!old || best > old.best) logEvent('drill', id, { score: best, of: of });
       changed('drill');
     },
-    setLab: function (id) { state.progress.labs[id] = Date.now(); changed('lab'); },
+    setLab: function (id) {
+      if (!state.progress.labs[id]) logEvent('lab', id);
+      state.progress.labs[id] = Date.now();
+      changed('lab');
+    },
+
+    /** A lab finished without the tap-to-run commands. The best run is kept: fewest hints. */
+    challenge: function (id) { return state.progress.challenges[id] || null; },
+    setChallenge: function (id, hints) {
+      var old = state.progress.challenges[id];
+      if (!old || hints < old.hints) {
+        state.progress.challenges[id] = { t: Date.now(), hints: hints };
+        logEvent('challenge', id, { hints: hints });
+      }
+      changed('challenge');
+    },
+
+    /** Capstone chapters finished (synced), and the project's saved repository (this device). */
+    setCapstoneChapter: function (id) {
+      if (!state.progress.capstone[id]) logEvent('capstone', id);
+      state.progress.capstone[id] = Date.now();
+      changed('capstone');
+    },
+    capstoneState: function () { return state.capstone; },
+    setCapstoneState: function (value) { state.capstone = value; write(); },
+
+    /** Your own notes on a lesson. */
+    note: function (lessonId) { return state.progress.notes[lessonId] || null; },
+    setNote: function (lessonId, text) {
+      var old = state.progress.notes[lessonId];
+      text = String(text || '');
+      if ((old ? old.text : '') === text) return;
+      state.progress.notes[lessonId] = { text: text, t: Date.now() };
+      changed('note');
+    },
+
+    /** The learning record, oldest first. */
+    log: function () { return state.progress.log; },
+
+    /** The session planned on the Today page: {day, minutes, items: [{kind, id, done, ...}], t}. */
+    today: function () { return state.progress.today; },
+    setToday: function (plan) {
+      state.progress.today = plan ? Object.assign({}, plan, { t: Date.now() }) : null;
+      changed('today');
+    },
     setPlacement: function (track) { state.progress.placement = { track: track, ts: Date.now() }; changed('placement'); },
 
     /** Fold in progress from somewhere else (another device, or a pasted export). */
@@ -151,8 +221,13 @@
       this.mergeIn(data.progress);
     },
 
+    /** Start over. Your notes and the learning record are yours to keep, so they stay. */
     resetProgress: function () {
-      state.progress = GG.progress.empty();
+      var fresh = GG.progress.empty();
+      fresh.notes = state.progress.notes;
+      fresh.log = state.progress.log;
+      state.progress = fresh;
+      state.capstone = null;
       changed('reset');
     }
   };

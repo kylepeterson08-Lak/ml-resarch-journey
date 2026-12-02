@@ -11,8 +11,47 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  /**
+   * lessons, cards, drills, labs, placement: what has been finished.
+   * challenges: labs finished without the tap-to-run commands, {t, hints}.
+   * capstone:   chapters of the capstone project finished, id -> time.
+   * notes:      the learner's own notes, lesson id -> {text, t}.
+   * log:        a dated record of what was finished, oldest first.
+   * today:      the session planned on the Today page, or null.
+   */
   function empty() {
-    return { lessons: {}, cards: {}, drills: {}, labs: {}, placement: null, t: 0 };
+    return {
+      lessons: {}, cards: {}, drills: {}, labs: {}, placement: null, t: 0,
+      challenges: {}, capstone: {}, notes: {}, log: [], today: null
+    };
+  }
+
+  var LOG_LIMIT = 3000;
+
+  /** Two log entries are the same event when time, kind and id all match. */
+  function logKey(e) { return (e.t || 0) + '|' + e.kind + '|' + e.id; }
+
+  function mergeLog(a, b) {
+    var seen = {}, out = [];
+    (a || []).concat(b || []).forEach(function (e) {
+      if (!e || !e.kind || !e.id || seen[logKey(e)]) return;
+      seen[logKey(e)] = true;
+      out.push(e);
+    });
+    out.sort(function (x, y) { return (x.t || 0) - (y.t || 0); });
+    return out.length > LOG_LIMIT ? out.slice(out.length - LOG_LIMIT) : out;
+  }
+
+  /** The later day's plan wins. On the same day and the same plan, anything ticked on either side stays ticked. */
+  function mergeToday(a, b) {
+    if (!a || !b) return a || b || null;
+    if (a.day !== b.day) return a.day > b.day ? a : b;
+    var ids = function (p) { return (p.items || []).map(function (i) { return i.kind + ':' + i.id; }).join(','); };
+    if (ids(a) !== ids(b) || a.minutes !== b.minutes) return (b.t || 0) > (a.t || 0) ? b : a;
+    var out = JSON.parse(JSON.stringify(a));
+    out.items.forEach(function (item, n) { item.done = !!(item.done || (b.items[n] && b.items[n].done)); });
+    out.t = Math.max(a.t || 0, b.t || 0);
+    return out;
   }
 
   /**
@@ -60,6 +99,26 @@
 
     var pa = a.placement, pb = b.placement;
     out.placement = !pa ? pb || null : !pb ? pa : (pb.ts || 0) > (pa.ts || 0) ? pb : pa;
+
+    // A challenge is remembered by its best run: fewest hints, then earliest.
+    Object.keys(Object.assign({}, a.challenges, b.challenges)).forEach(function (id) {
+      var x = (a.challenges || {})[id], y = (b.challenges || {})[id];
+      out.challenges[id] = !x ? y : !y ? x
+        : (y.hints || 0) < (x.hints || 0) || ((y.hints || 0) === (x.hints || 0) && (y.t || 0) < (x.t || 0)) ? y : x;
+    });
+
+    Object.keys(Object.assign({}, a.capstone, b.capstone)).forEach(function (id) {
+      out.capstone[id] = Math.max((a.capstone || {})[id] || 0, (b.capstone || {})[id] || 0);
+    });
+
+    // Notes: the more recent edit wins, including an edit that emptied the note.
+    Object.keys(Object.assign({}, a.notes, b.notes)).forEach(function (id) {
+      var x = (a.notes || {})[id], y = (b.notes || {})[id];
+      out.notes[id] = !x ? y : !y ? x : (y.t || 0) > (x.t || 0) ? y : x;
+    });
+
+    out.log = mergeLog(a.log, b.log);
+    out.today = mergeToday(a.today || null, b.today || null);
     out.t = Math.max(a.t || 0, b.t || 0);
     return out;
   }
@@ -141,7 +200,7 @@
   }
 
   return {
-    empty: empty, merge: merge, review: review, isDue: isDue, trackStats: trackStats, placeFrom: placeFrom, INTERVALS: INTERVALS,
+    empty: empty, merge: merge, mergeLog: mergeLog, review: review, isDue: isDue, trackStats: trackStats, placeFrom: placeFrom, INTERVALS: INTERVALS,
     resolveLens: resolveLens, resolveTool: resolveTool, resolveMode: resolveMode, LENSES: LENSES
   };
 });

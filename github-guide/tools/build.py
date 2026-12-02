@@ -118,6 +118,7 @@ def assemble(loaded: dict) -> dict:
         "labs": labs,
         "drills": loaded["drills"],
         "placement": loaded["placement"],
+        "capstone": loaded.get("capstone"),
         "build": {
             "version": manifest["site"]["version"],
             "commit": git_commit(),
@@ -126,7 +127,9 @@ def assemble(loaded: dict) -> dict:
                 "tracks": len(manifest["tracks"]),
                 "lessons": len(written),
                 "lessonsPlanned": len(lessons_out),
-                "labs": len([lab for lab in labs if not lab.get("free")]),
+                "labs": len([lab for lab in labs if not lab.get("free") and lab.get("kind") != "incident"]),
+                "incidents": len([lab for lab in labs if lab.get("kind") == "incident"]),
+                "capstoneSteps": sum(len(c.get("steps", [])) for c in (loaded.get("capstone") or {}).get("chapters", [])),
                 "drills": len(loaded["drills"]),
                 "quiz": quiz_count,
                 "terms": len(terms),

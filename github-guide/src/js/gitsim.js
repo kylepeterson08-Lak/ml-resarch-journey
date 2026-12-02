@@ -344,6 +344,24 @@
     this.ignoreCache = { text: null, match: null };
   }
 
+  // Working memory that is rebuilt on demand and never saved.
+  var TRANSIENT = { ignoreCache: 1, frames: 1 };
+
+  /** The whole repository as text: every commit, ref, file and operation in progress. */
+  Sim.prototype.snapshot = function () {
+    var copy = {}, self = this;
+    Object.keys(this).forEach(function (key) { if (!TRANSIENT[key]) copy[key] = self[key]; });
+    return JSON.stringify(copy);
+  };
+
+  /** A simulator rebuilt from snapshot() text. Throws if the text is not a snapshot. */
+  function restore(text) {
+    var data = JSON.parse(text), sim = new Sim();
+    if (!data || typeof data !== 'object' || !data.commits || !data.head) throw new Error('not a saved repository');
+    Object.keys(data).forEach(function (key) { if (!TRANSIENT[key]) sim[key] = data[key]; });
+    return sim;
+  }
+
   /** The .gitignore pattern that covers a path, or null. Read from the working tree. */
   Sim.prototype.ignoreRule = function (path) {
     var text = this.work['.gitignore'] || '';
@@ -1915,10 +1933,20 @@
       delete server[del]; delete this.tracking['origin/' + del];
       return 'To ' + url + '\n - [deleted]         ' + del;
     }
-    if (a.flags['--tags']) return 'To ' + url + '\n' + Object.keys(this.tags).sort().map(function (t) { return ' * [new tag]         ' + t + ' -> ' + t; }).join('\n');
+    var remoteTags = this.remote.tags || (this.remote.tags = {});
+    if (a.flags['--tags']) {
+      var fresh = Object.keys(this.tags).sort().filter(function (t) { return remoteTags[t] !== self.tags[t].sha; });
+      if (!fresh.length) return 'Everything up-to-date';
+      fresh.forEach(function (t) { remoteTags[t] = self.tags[t].sha; });
+      return 'To ' + url + '\n' + fresh.map(function (t) { return ' * [new tag]         ' + t + ' -> ' + t; }).join('\n');
+    }
     var branch = pos[0] || this.currentBranch();
     if (!branch) throw new GitError('fatal: You are not currently on a branch.');
-    if (this.tags[branch] && !this.branches[branch]) return 'To ' + url + '\n * [new tag]         ' + branch + ' -> ' + branch;
+    if (this.tags[branch] && !this.branches[branch]) {
+      if (remoteTags[branch] === this.tags[branch].sha) return 'Everything up-to-date';
+      remoteTags[branch] = this.tags[branch].sha;
+      return 'To ' + url + '\n * [new tag]         ' + branch + ' -> ' + branch;
+    }
     if (!this.branches[branch]) throw new GitError("error: src refspec " + branch + " does not match any");
     var setUp = a.flags['-u'] || a.flags['--set-upstream'];
     if (!pos.length && !this.upstream[branch] && !setUp) {
@@ -2185,13 +2213,16 @@
 
   function asList(v) { return Array.isArray(v) ? v : [v]; }
 
-  /** Evaluate a lab step's check against the simulator. ran = commands since the step began. */
-  function evaluate(check, sim, ran) {
+  /**
+   * Evaluate a lab step's check against the simulator. ran = commands since the step began.
+   * more = checks this file does not own, by name: {workflowClean: function (value, sim) {...}}.
+   */
+  function evaluate(check, sim, ran, more) {
     var st = sim.status();
     return Object.keys(check).every(function (key) {
       var v = check[key];
       switch (key) {
-        case 'not': return !evaluate(v, sim, ran);
+        case 'not': return !evaluate(v, sim, ran, more);
         case 'ran': { var re = new RegExp(v); return (ran || []).some(function (l) { return re.test(l); }); }
         case 'branch': return sim.currentBranch() === v;
         case 'branchExists': return asList(v).every(function (b) { return !!sim.branches[b]; });
@@ -2236,7 +2267,10 @@
         case 'ignored': return asList(v).every(function (f) { return st.ignored.indexOf(f) !== -1; });
         case 'prOpen': return !!sim.remote && sim.remote.prs.filter(function (pr) { return pr.state === 'OPEN'; }).length === v;
         case 'prMerged': return !!sim.remote && sim.remote.prs.some(function (pr) { return pr.state === 'MERGED'; }) === v;
-        default: throw new Error('unknown lab check: ' + key);
+        case 'tagPushed': return !!sim.remote && asList(v).every(function (t) { return !!(sim.remote.tags || {})[t]; });
+        default:
+          if (more && typeof more[key] === 'function') return !!more[key](v, sim, ran);
+          throw new Error('unknown lab check: ' + key);
       }
     });
   }
@@ -2253,7 +2287,7 @@
   }
 
   return {
-    Sim: Sim, fromSetup: fromSetup, evaluate: evaluate,
+    Sim: Sim, fromSetup: fromSetup, restore: restore, evaluate: evaluate,
     diff3: diff3, diffLines: diffLines, toLines: toLines, fromLines: fromLines, tokenize: tokenize
   };
 });

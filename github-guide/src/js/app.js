@@ -5,9 +5,9 @@
  * routes on the URL hash. Routes are plain names with no slashes, because
  * some hosts only pass a simple #name through to an embedded page:
  *
- *   #home  #track-basics  #basics-commits  #lab  #lab-merge-conflict
- *   #drills  #drill-leaked-secret  #cards  #cheatsheet  #glossary
- *   #progress  #placement  #about
+ *   #home  #today  #track-basics  #basics-commits  #lab  #lab-merge-conflict
+ *   #capstone  #workflow  #drills  #drill-leaked-secret  #cards  #cheatsheet
+ *   #glossary  #notes  #progress  #placement  #about
  */
 (function () {
   'use strict';
@@ -16,7 +16,7 @@
   var hostTheme = root.getAttribute('data-theme');
   var themeOverridden = false;
   var main, tracksById = {}, labsById = {}, drillsById = {}, currentRoute = null, firstRender = true;
-  var SIMPLE = ['cards', 'cheatsheet', 'glossary', 'progress', 'placement', 'about', 'workflow'];
+  var SIMPLE = ['cards', 'cheatsheet', 'glossary', 'progress', 'placement', 'about', 'workflow', 'today', 'notes', 'capstone'];
 
   GG.app = {
     order: [],
@@ -31,7 +31,9 @@
         var l = GG.data.lessons[GG.app.order[i]];
         if (l.lab === labId || (l.moreLabs || []).indexOf(labId) !== -1) return l;
       }
-      return null;
+      // an incident is not part of one lesson's flow, so it names the lesson that covers it
+      var own = labsById[labId] && labsById[labId].lesson;
+      return (own && GG.data.lessons[own]) || null;
     },
     narrow: function () { return window.matchMedia('(max-width: 46rem)').matches; },
     lensFor: function (lessonId) {
@@ -93,16 +95,16 @@
   function buildNav() {
     var rail = document.getElementById('rail'), progress = GG.store.progress();
     GG.clear(rail);
-    var items = [navItem('home', 'home', 'Home'), h('li.nav-group', { 'aria-hidden': 'true' }, 'Tracks')];
+    var items = [navItem('home', 'home', 'Home'), navItem('today', 'calendar', 'Today'), h('li.nav-group', { 'aria-hidden': 'true' }, 'Tracks')];
     GG.data.tracks.forEach(function (t) {
       var st = GG.progress.trackStats(t, GG.data.lessons, progress);
       items.push(h('li.t-' + t.id, null, h('a', { href: '#track-' + t.id, 'data-nav': 'track-' + t.id },
         h('span.roundel.sm', { 'aria-hidden': 'true' }, t.letter), h('span', null, t.title),
         h('span.count', { 'aria-label': st.done + ' of ' + st.total + ' lessons complete' }, st.done + '/' + st.total))));
     });
-    items.push(h('li.nav-group', { 'aria-hidden': 'true' }, 'Practice'), navItem('lab', 'terminal', 'Practice lab'), navItem('workflow', 'file', 'Workflow reader'), navItem('drills', 'target', 'Drills'));
+    items.push(h('li.nav-group', { 'aria-hidden': 'true' }, 'Practice'), navItem('lab', 'terminal', 'Practice lab'), navItem('capstone', 'peak', 'Capstone project'), navItem('workflow', 'file', 'Workflow reader'), navItem('drills', 'target', 'Drills'));
     items.push(h('li.nav-group', { 'aria-hidden': 'true' }, 'Review'), navItem('cards', 'cards', 'Flashcards'), navItem('cheatsheet', 'list', 'Cheat sheet'), navItem('glossary', 'az', 'Glossary'));
-    items.push(h('li.nav-group', { 'aria-hidden': 'true' }, 'You'), navItem('progress', 'chart', 'Progress'), navItem('placement', 'compass', 'Find your start'), navItem('about', 'layers', 'How it is built'));
+    items.push(h('li.nav-group', { 'aria-hidden': 'true' }, 'You'), navItem('progress', 'chart', 'Progress'), navItem('notes', 'pencil', 'Notes and record'), navItem('placement', 'compass', 'Find your start'), navItem('about', 'layers', 'How it is built'));
     rail.appendChild(h('ul.nav', null, items));
     markNav();
   }
@@ -123,9 +125,9 @@
       return h('a', { href: '#' + route, 'data-tab': key }, GG.icon(icon), h('span', null, label));
     }
     bar.appendChild(tab('home', 'home', 'home', 'Home'));
+    bar.appendChild(tab('today', 'today', 'calendar', 'Today'));
     bar.appendChild(tab('track-' + homeTrack(), 'tracks', 'route', 'Tracks'));
     bar.appendChild(tab('lab', 'lab', 'terminal', 'Lab'));
-    bar.appendChild(tab('cards', 'cards', 'cards', 'Cards'));
     bar.appendChild(h('button', { type: 'button', 'data-tab': 'more', onclick: function () { GG.ui.openMore(); } }, GG.icon('menu'), h('span', null, 'More')));
   }
 
@@ -136,8 +138,9 @@
     else if (r.view === 'track') { key = 'track-' + r.id; tab = 'tracks'; }
     else if (r.view === 'lesson') { key = 'track-' + GG.data.lessons[r.id].track; tab = 'tracks'; }
     else if (r.view === 'labs' || r.view === 'lab') { key = 'lab'; tab = 'lab'; }
+    else if (r.view === 'capstone') tab = 'lab';
+    else if (r.view === 'today') tab = 'today';
     else if (r.view === 'drills' || r.view === 'drill') key = 'drills';
-    else if (r.view === 'cards') tab = 'cards';
     Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function (a) {
       if (a.getAttribute('data-nav') === key) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -243,6 +246,8 @@
     GG.platform.onReady.push(function () {
       Array.prototype.forEach.call(document.querySelectorAll('[data-needs="tts"]'), function (el) { el.hidden = !GG.speech.available(); });
       Array.prototype.forEach.call(document.querySelectorAll('[data-needs="ask"]'), function (el) { el.hidden = !GG.platform.ask; });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-needs="explain"]'), function (el) { el.hidden = !GG.platform.explain; });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-needs="feedback"]'), function (el) { el.hidden = !GG.platform.feedback; });
       if (GG.app.partsChanged) GG.app.partsChanged();
       if (currentRoute && currentRoute.view === 'progress') render(false);
     });

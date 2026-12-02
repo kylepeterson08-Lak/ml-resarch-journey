@@ -165,7 +165,7 @@
     if (next) actions.appendChild(h('a.btn.primary', { href: '#' + next.id }, GG.icon('right'), 'Continue: ' + next.title));
     else if (placed) actions.appendChild(h('a.btn.primary', { href: '#track-' + placed.id }, GG.icon('right'), 'Start the ' + placed.title + ' track'));
     else actions.appendChild(h('a.btn.primary', { href: '#placement' }, GG.icon('compass'), 'Find your starting point'));
-    actions.appendChild(h('a.btn', { href: '#lab' }, GG.icon('terminal'), 'Open the practice lab'));
+    actions.appendChild(h('a.btn', { href: '#today' }, GG.icon('calendar'), 'Today\u2019s session'));
 
     return h('div.page.home', null,
       h('header.hero.stack', null,
@@ -183,12 +183,14 @@
         h('h2', { id: 'tools-h' }, 'Practice and review'),
         h('div.grid', null,
           toolCard('lab', 'terminal', 'Practice lab', 'Real Git commands, a simulated repository, a live commit graph.', counts.labs + ' labs'),
+          toolCard('capstone', 'peak', 'Capstone project', 'One research project from first commit to a tagged release, across all four tracks.'),
           toolCard('workflow', 'file', 'Workflow reader', 'Paste a GitHub Actions file. See what it does, what is risky, and what runs when.'),
           toolCard('drills', 'target', 'Drills', 'Something has gone wrong. Choose what to do next.', counts.drills + ' drills'),
           toolCard('cards', 'cards', 'Flashcards', 'Terms and commands on a spaced schedule.', due ? due + ' due' : null),
           toolCard('cheatsheet', 'list', 'Cheat sheet', 'Every command in the guide, searchable, with a risk rating.', counts.commands + ' entries'),
           toolCard('glossary', 'az', 'Glossary', 'Every term, defined once, linked to its lesson.', counts.terms + ' terms'),
-          toolCard('progress', 'chart', 'Progress', 'What you have finished, and a way to carry it between devices.'))),
+          toolCard('progress', 'chart', 'Progress', 'What you have finished, and a way to carry it between devices.'),
+          toolCard('notes', 'pencil', 'Notes and record', 'Your own notes on each lesson, and a dated record of what you finished.'))),
       h('footer.stack.small.muted.home-foot', null,
         h('p', null, site.disclaimer),
         h('p', null, h('a', { href: '#about' }, 'How this guide is built'), ' · version ' + GG.data.build.version +

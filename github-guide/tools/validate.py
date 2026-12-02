@@ -38,7 +38,7 @@ VERDICTS = {"best", "ok", "bad"}
 VISUAL_BLOCKS = {"graph", "flow", "compare", "table"}
 TOOL_ROUTES = {
     "home", "lab", "drills", "cards", "cheatsheet", "glossary",
-    "progress", "about", "placement", "workflow",
+    "progress", "about", "placement", "workflow", "today", "notes", "capstone",
 }
 # Hosts we are willing to send a learner to. Anything else is a warning so a
 # human looks at it.
@@ -62,7 +62,9 @@ LAB_CHECKS = {
     "fileExists", "fileMissing", "headMessage", "parents", "stash",
     "tagExists", "linear", "prOpen", "prMerged", "not", "differentCommit",
     "reachable", "rebasePlanOpen", "exactCommits", "historyHasFile", "ignored",
+    "tagPushed", "workflowClean",
 }
+LAB_KINDS = {"incident"}
 PLAN_ACTIONS = {"pick", "reword", "squash", "fixup", "drop"}
 
 ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -666,40 +668,119 @@ def check_labs(report: Report, labs: Any, ctx: dict) -> None:
         if lab.get("draft"):
             report.warn(where, f"lab '{lid}' is still a draft stub")
             continue
-        if not require_keys(report, where, lab, ["id", "track", "title", "minutes", "intro", "setup", "steps", "outro"], ["free"]):
+        if not require_keys(report, where, lab, ["id", "track", "title", "minutes", "intro", "setup", "steps", "outro"], ["free", "kind", "lesson"]):
             continue
         routes = ctx["routes"]
         check_text(report, f"{where}.title", lab["title"], routes, max_chars=80)
         check_text(report, f"{where}.intro", lab["intro"], routes, min_chars=30)
         check_text(report, f"{where}.outro", lab["outro"], routes, min_chars=20)
+        if "kind" in lab and lab["kind"] not in LAB_KINDS:
+            report.error(f"{where}.kind", f"must be one of {sorted(LAB_KINDS)} when given")
+        if "lesson" in lab and lab["lesson"] not in ctx["lesson_order"]:
+            report.error(f"{where}.lesson", f"unknown lesson '{lab['lesson']}'")
+        if lab.get("kind") == "incident":
+            if "lesson" not in lab:
+                report.error(where, "an incident names the lesson that covers it in 'lesson'")
+            steps_list = lab["steps"] if isinstance(lab["steps"], list) else []
+            if not steps_list or not isinstance(steps_list[-1], dict) or "decide" not in steps_list[-1]:
+                report.error(f"{where}.steps", "an incident ends with a decision step: what to tell the team")
         if not isinstance(lab["setup"], list) or not all(isinstance(s, str) for s in lab["setup"]):
             report.error(f"{where}.setup", "must be a list of commands")
         steps = lab["steps"]
         if not isinstance(steps, list) or (not steps and not lab.get("free")):
             report.error(f"{where}.steps", "a guided lab needs steps")
             continue
-        for s, step in enumerate(steps):
-            sw = f"{where}.steps[{s}]"
-            if not require_keys(report, sw, step, ["goal", "say", "suggest", "check"], ["hint", "after", "before", "plan"]):
+        check_steps(report, where, steps, routes)
+
+
+def check_steps(report: Report, where: str, steps: list, routes: set[str]) -> None:
+    """Steps of a lab or a capstone chapter. A step is done by commands or by a decision."""
+    for s, step in enumerate(steps):
+        sw = f"{where}.steps[{s}]"
+        if isinstance(step, dict) and "decide" in step:
+            # A decision step: no commands. The learner picks what to do or say.
+            if not require_keys(report, sw, step, ["goal", "say", "decide"], ["after"]):
                 continue
             check_text(report, f"{sw}.goal", step["goal"], routes, max_chars=90)
             check_text(report, f"{sw}.say", step["say"], routes, min_chars=20)
-            # A step is completed by commands, by a rebase plan, or by both.
-            if not isinstance(step["suggest"], list) or (not step["suggest"] and "plan" not in step):
-                report.error(f"{sw}.suggest", "list at least one command that completes the step, or give a rebase 'plan'")
-            if "plan" in step and step["plan"] != "default":
-                plan = step["plan"]
-                if not isinstance(plan, list) or not plan:
-                    report.error(f"{sw}.plan", "must be 'default' or a list of entries such as {\"fixup\": \"wip\"}")
-                else:
-                    for n, entry in enumerate(plan):
-                        actions = [k for k in entry if k in PLAN_ACTIONS] if isinstance(entry, dict) else []
-                        if len(actions) != 1 or set(entry) - PLAN_ACTIONS - {"message"}:
-                            report.error(f"{sw}.plan[{n}]", f"needs exactly one of {sorted(PLAN_ACTIONS)} and optionally 'message'")
-            check_lab_check(report, f"{sw}.check", step["check"])
-            for opt in ("hint", "after"):
-                if opt in step:
-                    check_text(report, f"{sw}.{opt}", step[opt], routes, min_chars=10)
+            choices = step["decide"]
+            if not isinstance(choices, list) or not 2 <= len(choices) <= 4:
+                report.error(f"{sw}.decide", "expected 2 to 4 choices")
+                continue
+            verdicts = []
+            for c, choice in enumerate(choices):
+                cw = f"{sw}.decide[{c}]"
+                if require_keys(report, cw, choice, ["text", "verdict", "feedback"]):
+                    check_text(report, f"{cw}.text", choice["text"], routes, min_chars=5)
+                    check_text(report, f"{cw}.feedback", choice["feedback"], routes, min_chars=30)
+                    if choice["verdict"] not in VERDICTS:
+                        report.error(f"{cw}.verdict", f"must be one of {sorted(VERDICTS)}")
+                    verdicts.append(choice["verdict"])
+            if verdicts.count("best") != 1:
+                report.error(f"{sw}.decide", "exactly one choice must have verdict 'best'")
+            if "after" in step:
+                check_text(report, f"{sw}.after", step["after"], routes, min_chars=10)
+            continue
+        if not require_keys(report, sw, step, ["goal", "say", "suggest", "check"], ["hint", "after", "before", "plan"]):
+            continue
+        check_text(report, f"{sw}.goal", step["goal"], routes, max_chars=90)
+        check_text(report, f"{sw}.say", step["say"], routes, min_chars=20)
+        # A step is completed by commands, by a rebase plan, or by both.
+        if not isinstance(step["suggest"], list) or (not step["suggest"] and "plan" not in step):
+            report.error(f"{sw}.suggest", "list at least one command that completes the step, or give a rebase 'plan'")
+        if "plan" in step and step["plan"] != "default":
+            plan = step["plan"]
+            if not isinstance(plan, list) or not plan:
+                report.error(f"{sw}.plan", "must be 'default' or a list of entries such as {\"fixup\": \"wip\"}")
+            else:
+                for n, entry in enumerate(plan):
+                    actions = [k for k in entry if k in PLAN_ACTIONS] if isinstance(entry, dict) else []
+                    if len(actions) != 1 or set(entry) - PLAN_ACTIONS - {"message"}:
+                        report.error(f"{sw}.plan[{n}]", f"needs exactly one of {sorted(PLAN_ACTIONS)} and optionally 'message'")
+        check_lab_check(report, f"{sw}.check", step["check"])
+        for opt in ("hint", "after"):
+            if opt in step:
+                check_text(report, f"{sw}.{opt}", step[opt], routes, min_chars=10)
+
+
+def check_capstone(report: Report, capstone: Any, ctx: dict) -> None:
+    """The capstone: one project in chapters, all sharing the repository the setup builds."""
+    rel = "content/capstone.json"
+    routes = ctx["routes"]
+    if not require_keys(report, rel, capstone, ["title", "intro", "setup", "chapters", "outro"]):
+        return
+    check_text(report, f"{rel}.title", capstone["title"], routes, min_chars=8, max_chars=80)
+    check_text(report, f"{rel}.intro", capstone["intro"], routes, min_chars=60)
+    check_text(report, f"{rel}.outro", capstone["outro"], routes, min_chars=40)
+    if not isinstance(capstone["setup"], list) or not all(isinstance(s, str) for s in capstone["setup"]):
+        report.error(f"{rel}.setup", "must be a list of commands")
+    chapters = capstone["chapters"]
+    if not isinstance(chapters, list) or not chapters:
+        report.error(f"{rel}.chapters", "expected at least one chapter")
+        return
+    seen: set[str] = set()
+    for c, chapter in enumerate(chapters):
+        where = f"{rel}.chapters[{c}]"
+        if not require_keys(report, where, chapter, ["id", "track", "title", "minutes", "intro", "steps", "outro"]):
+            continue
+        cid = chapter["id"]
+        if not isinstance(cid, str) or not cid.startswith("capstone-") or not ID_RE.match(cid):
+            report.error(where, "id must look like 'capstone-something'")
+        if cid in seen:
+            report.error(where, f"duplicate chapter id '{cid}'")
+        seen.add(cid)
+        if chapter["track"] not in ctx["track_ids"]:
+            report.error(where, f"unknown track '{chapter['track']}'")
+        if not isinstance(chapter["minutes"], int) or isinstance(chapter["minutes"], bool) or not 3 <= chapter["minutes"] <= 60:
+            report.error(f"{where}.minutes", "must be a whole number from 3 to 60")
+        check_text(report, f"{where}.title", chapter["title"], routes, min_chars=5, max_chars=80)
+        check_text(report, f"{where}.intro", chapter["intro"], routes, min_chars=40)
+        check_text(report, f"{where}.outro", chapter["outro"], routes, min_chars=30)
+        steps = chapter["steps"]
+        if not isinstance(steps, list) or not steps:
+            report.error(f"{where}.steps", "a chapter needs steps")
+            continue
+        check_steps(report, where, steps, routes)
 
 
 def check_drills(report: Report, rel: str, drills: Any, ctx: dict) -> None:
@@ -880,11 +961,18 @@ def load_all(report: Report, only: str | None = None) -> dict:
         lab_used |= {lab_id for l in lessons.values() for lab_id in (l.get("moreLabs") or [])}
         for lab in labs if isinstance(labs, list) else []:
             lid = lab.get("id")
-            if lid and lid not in lab_used and not lab.get("free") and lid != "lab-playground" and not lab.get("draft"):
+            # an incident names its lesson itself, so it is attached by definition
+            if lid and lid not in lab_used and not lab.get("free") and lid != "lab-playground" and not lab.get("draft") and not lab.get("lesson"):
                 report.warn("content/labs.json", f"lab '{lid}' is not attached to any lesson")
+        capstone_path = CONTENT / "capstone.json"
+        capstone = load_json(capstone_path, report) if capstone_path.exists() else None
+        if capstone is not None:
+            check_capstone(report, capstone, ctx)
     else:
         placement_path = CONTENT / "placement.json"
         placement = load_json(placement_path, Report()) if placement_path.exists() else None
+        capstone_path = CONTENT / "capstone.json"
+        capstone = load_json(capstone_path, Report()) if capstone_path.exists() else None
         for rel, data in drill_sources:
             if data is not None and Path(rel).stem == only:
                 check_drills(report, rel, data, ctx)
@@ -896,6 +984,7 @@ def load_all(report: Report, only: str | None = None) -> dict:
         "labs": labs if isinstance(labs, list) else [],
         "drills": drills,
         "placement": placement,
+        "capstone": capstone if isinstance(capstone, dict) else None,
         "lesson_order": lesson_order,
     }
 

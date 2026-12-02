@@ -235,3 +235,7 @@
 .wf-sim { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.45rem; }
 .wf-sim li { margin: 0; }
 .wf-why { display: block; font-size: var(--t-s); color: var(--ink-2); margin-top: 0.15rem; }
+
+/* ---------- Flag a part as unclear ---------- */
+.part-flag { margin: 0; display: flex; justify-content: flex-end; }
+.part-flag[hidden] { display: none; }

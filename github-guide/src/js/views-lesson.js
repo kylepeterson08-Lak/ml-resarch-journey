@@ -507,8 +507,24 @@
     });
 
     [howtoPart(lesson), pitfallsPart(lesson), lesson.lab ? labPart(lesson) : null, missionPart(lesson),
-      quizPart(lesson), commandsPart(lesson), termsPart(lesson), askPart(lesson), linksPart(lesson)]
+      quizPart(lesson), commandsPart(lesson), termsPart(lesson),
+      GG.notes && GG.notes.part ? GG.notes.part(lesson) : null,
+      askPart(lesson), linksPart(lesson)]
       .forEach(function (el) { if (el) root.appendChild(el); });
+
+    // Every part can be flagged as unclear, where the host offers a way to reach the author.
+    Array.prototype.forEach.call(root.querySelectorAll('.part'), function (partEl) {
+      partEl.setAttribute('data-comment-target', '');
+      partEl.appendChild(h('p.part-flag', { 'data-needs': 'feedback', hidden: !GG.platform.feedback || null },
+        h('button.btn.quiet.sm', { type: 'button', onclick: function () {
+          if (!GG.platform.feedback) return;
+          GG.platform.feedback(partEl).then(function (opened) {
+            if (!opened) GG.toast('The comment box did not open. Try once more.');
+          });
+        } }, GG.icon('flag'), 'This part is unclear')));
+    });
+    // Words from the glossary become tappable, where that module is present.
+    if (GG.terms && GG.terms.enhance) GG.terms.enhance(root, lesson);
 
     root.appendChild(stepper.el);
     root.appendChild(h('footer.lesson-nav.stack', null,

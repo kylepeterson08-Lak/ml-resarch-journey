@@ -666,33 +666,99 @@ test('the newer lab checks work', () => {
   assert.equal(evaluate({ ignored: ['keep.pt'] }, ig, []), false);
 });
 
+// Checks that belong to other modules, as the lab page supplies them.
+const yaml = require('../src/js/yaml.js');
+const workflow = require('../src/js/workflow.js');
+const MORE_CHECKS = {
+  // {path, warnings?: true}: the workflow file parses and raises no error (and no warning unless allowed)
+  workflowClean: (v, sim) => {
+    const res = workflow.check(sim.readFile(v.path), yaml);
+    return res.ok && (v.warnings === true || res.warnings.length === 0);
+  }
+};
+
+/** Walk a list of steps with the commands the content itself suggests. */
+function replaySteps(sim, steps, label) {
+  steps.forEach((step, n) => {
+    const at = `${label} step ${n + 1} ("${step.goal}")`;
+    if (step.decide) {
+      // a decision step changes nothing in the repository: it must offer exactly one best answer
+      assert.equal(step.decide.filter(c => c.verdict === 'best').length, 1, `${at} needs exactly one best choice`);
+      return;
+    }
+    const ran = [];
+    for (const line of step.before || []) {
+      const res = sim.run(line, { silent: true });
+      assert.equal(res.err, false, `${at}: before-command "${line}" failed:\n${res.out}`);
+    }
+    assert.equal(evaluate(step.check, sim, ran, MORE_CHECKS), false, `${at} is already satisfied before the learner acts`);
+    for (const line of step.suggest) {
+      const res = sim.run(line);
+      ran.push(line);
+      if (res.err) {
+        // an error is fine only when the step is about seeing that error
+        assert.ok(/CONFLICT|rejected|would be overwritten|not fully merged|ignored by one of/.test(res.out), `${at}: "${line}" failed unexpectedly:\n${res.out}`);
+      }
+    }
+    if (step.plan) {
+      // a step may be completed in the rebase plan editor: apply the content's suggested plan
+      const res = sim.startPlan(sim.planFromSpec(step.plan));
+      assert.ok(typeof res === 'string', `${at}: the suggested rebase plan did not finish cleanly:\n${res.out}`);
+    }
+    assert.equal(evaluate(step.check, sim, ran, MORE_CHECKS), true, `${at} did not pass its check after the suggested commands`);
+  });
+}
+
 // Every guided lab must be completable with its own suggested commands.
 const labs = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'content', 'labs.json'), 'utf8'));
 for (const lab of labs) {
   if (lab.draft) continue;
   test(`lab "${lab.id}" can be completed with its suggested commands`, () => {
-    const sim = fromSetup(lab.setup);
-    lab.steps.forEach((step, n) => {
-      const ran = [];
-      for (const line of step.before || []) {
-        const res = sim.run(line, { silent: true });
-        assert.equal(res.err, false, `step ${n + 1}: before-command "${line}" failed:\n${res.out}`);
-      }
-      assert.equal(evaluate(step.check, sim, ran), false, `step ${n + 1} ("${step.goal}") is already satisfied before the learner acts`);
-      for (const line of step.suggest) {
-        const res = sim.run(line);
-        ran.push(line);
-        if (res.err) {
-          // an error is fine only when the step is about seeing that error
-          assert.ok(/CONFLICT|rejected|would be overwritten|not fully merged|ignored by one of/.test(res.out), `step ${n + 1}: "${line}" failed unexpectedly:\n${res.out}`);
-        }
-      }
-      if (step.plan) {
-        // a step may be completed in the rebase plan editor: apply the lab's suggested plan
-        const res = sim.startPlan(sim.planFromSpec(step.plan));
-        assert.ok(typeof res === 'string', `step ${n + 1}: the suggested rebase plan did not finish cleanly:\n${res.out}`);
-      }
-      assert.equal(evaluate(step.check, sim, ran), true, `step ${n + 1} ("${step.goal}") did not pass its check after the suggested commands`);
-    });
+    replaySteps(fromSetup(lab.setup), lab.steps, lab.id);
   });
 }
+
+// The capstone is one repository carried through every chapter, so it is replayed as one run.
+const capstoneFile = path.join(__dirname, '..', 'content', 'capstone.json');
+if (fs.existsSync(capstoneFile)) {
+  const capstone = JSON.parse(fs.readFileSync(capstoneFile, 'utf8'));
+  test('the capstone can be completed, chapter after chapter, in one repository', () => {
+    const sim = fromSetup(capstone.setup);
+    for (const chapter of capstone.chapters) replaySteps(sim, chapter.steps, chapter.id);
+  });
+  test('the capstone survives being saved and reopened between any two steps', () => {
+    let sim = fromSetup(capstone.setup);
+    for (const chapter of capstone.chapters) {
+      chapter.steps.forEach((step, n) => {
+        sim = require('../src/js/gitsim.js').restore(sim.snapshot());   // as if the page were closed here
+        replaySteps(sim, [step], `${chapter.id} (reopened before step ${n + 1})`);
+      });
+    }
+  });
+}
+
+test('a repository saved as text comes back the same, mid-merge included', () => {
+  const { restore } = require('../src/js/gitsim.js');
+  const sim = fromSetup(['git init', 'echo one > a.txt', 'git add .', 'git commit -m one', 'git switch -c side', 'echo side > a.txt', 'git commit -am side',
+    'git switch main', 'echo main > a.txt', 'git commit -am main', '!origin', 'git stash list']);
+  sim.run('git merge side');
+  const back = restore(sim.snapshot());
+  assert.deepEqual(back.status(), sim.status());
+  assert.deepEqual(back.graph('local'), sim.graph('local'));
+  assert.deepEqual(back.graph('server'), sim.graph('server'));
+  assert.equal(back.pending.kind, 'merge');
+  // the copy is independent: finishing the merge there leaves the original mid-merge
+  back.run('echo both > a.txt');
+  back.run('git add a.txt');
+  assert.equal(back.run('git commit -m merged').err, false);
+  assert.equal(sim.pending.kind, 'merge');
+  assert.throws(() => restore('{"nope":1}'), /not a saved repository/);
+});
+
+test('a pushed tag is visible on the simulated GitHub side', () => {
+  const sim = fromSetup(['git init', 'echo one > a.txt', 'git add .', 'git commit -m one', '!origin', 'git tag v0.1.0']);
+  assert.equal(evaluate({ tagPushed: 'v0.1.0' }, sim, []), false);
+  assert.match(sim.run('git push origin v0.1.0').out, /new tag/);
+  assert.equal(evaluate({ tagPushed: 'v0.1.0' }, sim, []), true);
+  assert.equal(sim.run('git push --tags').out, 'Everything up-to-date');
+});

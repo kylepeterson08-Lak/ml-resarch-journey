@@ -957,5 +957,25 @@
     return { triggered: true, why: why, notes: notes, jobs: analysis.jobs.map(function (job) { return settle(job, []); }) };
   }
 
-  return { analyze: analyze, simulate: simulate, evaluate: evaluate, globMatch: globMatch, cronProblem: cronProblem };
+  /**
+   * Read workflow text and judge it in one call, for callers that hold the text
+   * and not a parsed document. yaml is the yaml.js module.
+   * Returns {ok, parseError, errors, warnings, analysis}: ok means it parsed and
+   * raised no error. A text that is missing or empty is not ok.
+   */
+  function check(source, yaml) {
+    var doc, analysis;
+    if (!text(source).trim()) return { ok: false, parseError: 'The file is empty.', errors: [], warnings: [], analysis: null };
+    try {
+      doc = yaml.parseDocument(source);
+    } catch (err) {
+      return { ok: false, parseError: (err && err.message) || String(err), line: (err && err.line) || null, errors: [], warnings: [], analysis: null };
+    }
+    analysis = analyze(doc.value, doc.lineOf);
+    var errors = analysis.problems.filter(function (p) { return p.level === 'error'; });
+    var warnings = analysis.problems.filter(function (p) { return p.level === 'warn'; });
+    return { ok: !errors.length, parseError: null, errors: errors, warnings: warnings, analysis: analysis };
+  }
+
+  return { analyze: analyze, simulate: simulate, evaluate: evaluate, check: check, globMatch: globMatch, cronProblem: cronProblem };
 });
