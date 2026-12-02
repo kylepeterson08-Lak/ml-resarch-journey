@@ -446,12 +446,15 @@
       }
       if (step.plan) stepBox.appendChild(h('p.small.muted', null, 'This step is finished in the plan editor.'));
       if (shown < ladder.length) {
-        stepBox.appendChild(h('div', null, h('button.btn.quiet.sm', { type: 'button', onclick: function () {
+        stepBox.appendChild(h('div', null, h('button.btn.quiet.sm.hint-more', { type: 'button', onclick: function () {
           hintLevel++;
           hintsUsed++;
           paintStep();
           paintPlan();
           save();
+          // stay on the hint button while there is one, so the next hint is one more press away
+          var more = stepBox.querySelector('.hint-more');
+          if (more) more.focus({ preventScroll: true });
         } }, GG.icon('tip'), shown === ladder.length - 1 ? 'Show me how (last hint)' : 'Give me a hint')));
       }
       var reader = workflowBox(step);
@@ -459,7 +462,22 @@
       stepBox.appendChild(h('p.xs.muted', null, GG.plural(hintsUsed, 'hint') + ' used so far in this run.'));
     }
 
+    /** Put keyboard focus on the heading of the step panel, for when the control that had it is gone. */
+    function focusStep() {
+      var heading = stepBox.querySelector('h2');
+      if (!heading) return;
+      heading.setAttribute('tabindex', '-1');
+      heading.focus({ preventScroll: true });
+    }
+
     function paintStep() {
+      // A tapped command or a chosen answer is redrawn away. Remember that focus was in here.
+      var hadFocus = stepBox.contains(document.activeElement);
+      paintStepBody();
+      if (hadFocus && !stepBox.contains(document.activeElement)) focusStep();
+    }
+
+    function paintStepBody() {
       GG.clear(stepBox);
       refreshers = [];
       if (cfg.free) {
@@ -586,6 +604,7 @@
     }
 
     function paintTools() {
+      var inList = timeList.contains(document.activeElement);
       undoBtn.disabled = timeline.length < 2;
       whyBtn.disabled = !last;
       timeCount.textContent = 'Timeline (' + GG.plural(timeline.length - 1, 'action') + ')';
@@ -597,6 +616,8 @@
           here ? h('span.badge', null, 'You are here')
             : h('button.btn.sm', { type: 'button', 'aria-label': 'Go back to just after: ' + entry.label, onclick: function () { goTo(n); } }, 'Back to here')));
       });
+      // the button that was pressed has been redrawn away: keep focus on the timeline
+      if (inList) timeBox.querySelector('summary').focus({ preventScroll: true });
     }
 
     /** Return to a point on the timeline. Everything after it is dropped. */

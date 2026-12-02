@@ -204,6 +204,32 @@ function withTestContent() {
   await page.screenshot({ path: SHOTS + '/r3-desktop-lab-challenge.png' });
   check('the target picture hides commit ids, which will differ from yours', await page.locator('.lab-target text.g-id').count() === 0);
 
+  // keyboard focus never falls off the page when the control that had it is redrawn
+  await go(page, 'lab-test-decide', '.suggest .chip');
+  const focusIs = (sel) => page.evaluate((s) => !!document.activeElement && document.activeElement.matches(s), sel);
+  await page.locator('.suggest .chip').nth(0).focus();
+  await page.keyboard.press('Enter');
+  check('a command that does not finish the step leaves focus on its button', await focusIs('.suggest .chip'));
+  await page.locator('.suggest .chip').nth(1).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.lab-step .choice');
+  check('when a tapped command finishes the step, focus moves to the new step', await focusIs('.lab-step h2'));
+  await page.locator('.lab-step .choice').nth(2).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+  check('after the best answer, focus moves to the next step', await focusIs('.lab-step h2') && /Tag the result/.test(await page.evaluate(() => document.activeElement.textContent)));
+  await page.locator('.timeline summary').click();
+  await page.locator('.timeline-list li').nth(0).locator('button').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  check('after going back on the timeline, focus stays on the timeline', await focusIs('.timeline summary'));
+  await go(page, 'lab-branching', '.suggest .chip');
+  await page.locator('.lab-page button', { hasText: 'Challenge mode' }).click();
+  await page.waitForTimeout(200);
+  await page.locator('.lab-step .hint-more').focus();
+  await page.keyboard.press('Enter');
+  check('asking for a hint keeps focus on the hint button, one press from the next', await focusIs('.lab-step .hint-more'));
+
   // structure
   await go(page, 'lab-branching', '.suggest .chip');
   await run(page, 'git log --oneline');
