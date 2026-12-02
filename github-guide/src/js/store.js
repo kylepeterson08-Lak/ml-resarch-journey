@@ -61,7 +61,9 @@
     }
   }
 
+  var unsaved = false;
   function writeNow() {
+    unsaved = false;
     try {
       window.localStorage.setItem(KEY, JSON.stringify(state));
       persistent = true;
@@ -69,10 +71,14 @@
       persistent = false;
     }
   }
-  var write = GG.debounce(writeNow, 150);
-  // A page can be closed or put away at any moment, on a phone especially. Save before it goes.
-  window.addEventListener('pagehide', writeNow);
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') writeNow(); });
+  var writeSoon = GG.debounce(writeNow, 150);
+  function write() { unsaved = true; writeSoon(); }
+  // A page can be closed or put away at any moment, on a phone especially. Save what is
+  // waiting before it goes. A page with nothing waiting writes nothing, so an old tab in
+  // the background cannot overwrite what a newer one saved.
+  function flush() { if (unsaved) writeNow(); }
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(); });
 
   function changed(what) {
     if (what !== 'prefs' && what !== 'last') state.progress.t = Date.now();
