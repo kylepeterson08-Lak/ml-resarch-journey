@@ -1219,6 +1219,14 @@
     if (c.parents.length > 1) L.push('Merge: ' + c.parents.map(this.short).join(' '));
     L.push('Author: ' + c.author, 'Date:   ' + fakeDate(c.seq), '');
     c.message.split('\n').forEach(function (m) { L.push('    ' + m); });
+    if (c.parents.length > 1 && !a.flags['--first-parent']) {
+      // Real Git prints a "combined diff" for a merge: only what differs from BOTH parents,
+      // which is nothing at all when the merge had no conflicts.
+      L.push('', '(A merge commit has two parents. Plain "git show" prints a combined diff, which is',
+        ' empty when the merge had no conflicts. To see what the merge brought in, compare it',
+        ' with its first parent:  git show --first-parent ' + (a.pos[0] || 'HEAD') + ')');
+      return L.join('\n');
+    }
     var d = this.diffTrees(this.tree(c.parents[0]), c.tree);
     if (d) L.push('', d);
     return L.join('\n');

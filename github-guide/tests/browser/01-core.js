@@ -62,6 +62,13 @@ const SMALL_TARGETS = () => {
     for (let guard = 0; guard < 60; guard++) {
       if (await page.locator('.lab-step h2', { hasText: 'You finished the lab' }).count()) return true;
       const title = await page.locator('.lab-step h2').textContent();
+      const choices = await page.locator('.lab-step .choice').count();
+      for (let c = 0; c < choices; c++) {
+        // a decision: the wrong answers explain themselves and stay, the best one moves on
+        if ((await page.locator('.lab-step h2').textContent()) !== title) break;
+        await page.locator('.lab-step .choice').nth(c).click();
+      }
+      if (choices) continue;
       const n = await page.locator('.suggest .chip').count();
       for (let i = 0; i < n; i++) {
         if ((await page.locator('.lab-step h2').textContent()) !== title) break;

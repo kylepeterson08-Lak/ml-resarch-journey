@@ -57,7 +57,7 @@
 
     /** Put the project at the start of a chapter, with the repository as the earlier chapters would have left it. */
     function jumpTo(chapter) {
-      var walked = GG.lab.replay(cap.setup, steps, chapter.from);
+      var walked = GG.lab.replay(cap.setup, steps, chapter.from, true);
       if (!walked) { GG.toast('That chapter could not be prepared. Start from the beginning instead.'); return; }
       bench.resume({ stepIndex: chapter.from, lastAfter: '', finished: false, hintsUsed: 0, hintLevel: 0, sim: walked.sim.snapshot() });
       GG.toast('The project is at the start of chapter ' + (chapters.indexOf(chapter) + 1) + ', with the earlier chapters\u2019 work already in the repository.');

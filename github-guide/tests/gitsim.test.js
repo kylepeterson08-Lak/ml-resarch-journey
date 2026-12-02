@@ -847,3 +847,16 @@ test('a pull shows the fetch as its own frame before the merge', () => {
   assert.match(sim.frames[0].caption, /Your own branches have not moved/);
   assert.notEqual(sim.frames[0].graph.remotes['origin/main'], sim.frames[0].graph.branches.main);
 });
+
+test('git show on a merge is honest about combined diffs, and --first-parent shows what the merge brought in', () => {
+  const sim = fromSetup(['git init', 'echo 1 > a', 'git add .', 'git commit -m base', 'git switch -c side', 'echo s > s.txt', 'git add .', 'git commit -m "side work"',
+    'git switch main', 'echo m > m.txt', 'git add .', 'git commit -m "main work"', 'git merge side']);
+  const plain = sim.run('git show HEAD').out;
+  assert.match(plain, /^Merge: [0-9a-f]{7} [0-9a-f]{7}$/m);
+  assert.match(plain, /combined diff/);
+  assert.doesNotMatch(plain, /^\+s$/m, 'no first-parent diff unless asked for');
+  const first = sim.run('git show --first-parent HEAD').out;
+  assert.match(first, /s\.txt/);
+  assert.match(first, /^\+s$/m);
+  assert.doesNotMatch(first, /m\.txt/, 'what main already had is not part of what the merge brought in');
+});

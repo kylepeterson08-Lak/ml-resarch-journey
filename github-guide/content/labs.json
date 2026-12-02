@@ -1130,8 +1130,8 @@
     "steps": [
       {
         "goal": "See what the merge brought in",
-        "say": "Find the merge, then look at what it changed on `main`. For a merge commit, `git show` compares it with its first parent: the `main` it was merged into.",
-        "suggest": ["git log --oneline --merges", "git show HEAD~1"],
+        "say": "Find the merge, then look at what it changed on `main`. Plain `git show` on a merge prints a combined diff, which is empty when nothing conflicted. `--first-parent` compares the merge with the `main` it was merged into.",
+        "suggest": ["git log --oneline --merges", "git show --first-parent HEAD~1"],
         "check": {"ran": "^git show"},
         "after": "The merge added `loader.py` and changed one line of `config.yaml`: `batch_size` went from 64 to 4096. That line is the likely cause. Sam's commit sits on top of the merge, which is why the merge is `HEAD~1`."
       },

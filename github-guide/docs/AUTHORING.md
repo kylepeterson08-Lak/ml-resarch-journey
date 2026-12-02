@@ -220,10 +220,15 @@ Three more step fields:
 
 Setup lines that start with `!` are stage directions, never shown to the
 learner: `!origin` creates the remote, `!teammate` pushes a commit to it,
-and `!bigfile path=... size=150` creates a file of a stated size in megabytes.
+`!bigfile path=... size=150` creates a file of a stated size in megabytes,
+and `!pushprotection` makes the simulated GitHub refuse a push that adds a
+token (`!pushprotection off` undoes it). The only token format it knows is
+`trk_...`, from a provider that does not exist, so nothing in the repository
+can be mistaken for a real secret. Use that format for example keys.
 
 The `check` vocabulary is the list `LAB_CHECKS` in `tools/validate.py`. Each
-name is implemented in `evaluate()` in `src/js/gitsim.js`. Two checks reach
+name is implemented in `evaluate()` in `src/js/gitsim.js`. `tagAnnotated`
+asks for an annotated tag where `tagExists` accepts any. Two checks reach
 outside the repository's commits: `tagPushed` (a tag is on the simulated
 GitHub side) and `workflowClean: {"path": ".github/workflows/ci.yml"}` (the
 file parses and the Workflow reader raises no error and no warning; add

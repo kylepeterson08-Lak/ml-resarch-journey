@@ -117,6 +117,50 @@ function standIn(sha) {
   })).join('; ') === '');
   check('no console errors on desktop', page.errors.length === 0, page.errors.join(' | '));
 
+  // ------------------------------------------------------------ the real project, start to finish
+  const real = await browser.newContext({ viewport: { width: 1280, height: 860 } }).then(c => c.newPage());
+  real.errors = [];
+  real.on('pageerror', e => real.errors.push(e.message));
+  const project = JSON.parse(fs.readFileSync(DIST + '/data/content.json', 'utf8')).capstone;
+  if (project) {
+    const count = project.chapters.reduce((n, c) => n + c.steps.length, 0);
+    await real.goto('about:blank'); await real.goto(BASE + '#capstone'); await real.waitForSelector('.chapters li');
+    check('the real capstone lists its chapters, one per track', (await real.locator('.chapters li').count()) === project.chapters.length && project.chapters.length === 4);
+    let sawReader = false, sawFetchFrame = false, guard = 0;
+    while (!/Project complete/i.test(await where(real)) && guard++ < 120) {
+      const title = await real.locator('.lab-step h2').textContent();
+      sawReader = sawReader || /Workflow reader on \.github\/workflows\/ci\.yml/.test(await real.locator('.lab-step').textContent()) && /Warning/.test(await real.locator('.wf-check').textContent());
+      const choices = await real.locator('.lab-step .choice').count();
+      for (let c = 0; c < choices && title === await real.locator('.lab-step h2').textContent(); c++) await real.locator('.lab-step .choice').nth(c).click();
+      if (choices) continue;
+      const n = await real.locator('.suggest .chip').count();
+      for (let i = 0; i < n && title === await real.locator('.lab-step h2').textContent(); i++) { await real.locator('.suggest .chip').nth(i).click(); await real.waitForTimeout(40); }
+      if (title === await real.locator('.lab-step h2').textContent() && await real.locator('.plan').isVisible()) await real.locator('.plan button', { hasText: 'Start rebase' }).click();
+    }
+    check('every step of the real capstone can be done in the browser (' + count + ' steps)', /Project complete/i.test(await where(real)), await where(real) + ' | ' + (await real.locator('.lab-step h2').textContent()));
+    check('the step that asks for a workflow shows the reader\'s two warnings about the draft', sawReader);
+    check('all four chapters are in the learning record', await real.evaluate(() => window.GG.store.log().filter(e => e.kind === 'capstone').length) === 4);
+    check('the finished project has its tag on GitHub\'s side', await real.evaluate(() => /"v0\.1\.0"/.test(window.GG.store.capstoneState().state.sim)));
+    // start at each later chapter: the repository must be as the earlier chapters left it, events included
+    for (const n of [1, 2, 3]) {
+      await real.locator('.chapters li').nth(n).locator('button').click();
+      await real.waitForTimeout(300);
+      let moved = 0;
+      for (let g = 0; g < 40 && moved < 2; g++) {
+        const title = await real.locator('.lab-step h2').textContent();
+        const choices = await real.locator('.lab-step .choice').count();
+        for (let c = 0; c < choices && title === await real.locator('.lab-step h2').textContent(); c++) await real.locator('.lab-step .choice').nth(c).click();
+        if (!choices) {
+          const k = await real.locator('.suggest .chip').count();
+          for (let i = 0; i < k && title === await real.locator('.lab-step h2').textContent(); i++) { await real.locator('.suggest .chip').nth(i).click(); await real.waitForTimeout(40); }
+        }
+        if (title !== await real.locator('.lab-step h2').textContent()) moved++;
+      }
+      check('"Start here" on chapter ' + (n + 1) + ' prepares a repository in which its first steps work', moved === 2, await where(real) + ' | ' + (await real.locator('.term-out').textContent()).slice(-200));
+    }
+    check('no page errors in the real capstone', real.errors.length === 0, real.errors.join(' | '));
+  }
+
   const phone = await open({ ...devices['iPhone 15'] });
   await go(phone, 'capstone', '.chapters li');
   await phone.locator('.suggest .chip').first().tap();

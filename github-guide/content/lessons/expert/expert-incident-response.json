@@ -347,6 +347,7 @@
     }
   ],
   "lab": "lab-reflog-rescue",
+  "moreLabs": ["lab-incident-leaked-secret", "lab-incident-force-push", "lab-incident-broken-main"],
   "quiz": [
     {
       "q": "You pushed a live cloud key to a public repository five minutes ago. What do you do first?",

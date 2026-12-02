@@ -56,19 +56,24 @@
   /**
    * Walk a lab with its own suggested commands in a hidden repository.
    * Returns {sim, after: [{spec, shape}]} with the graph after each step, or
-   * null when the content cannot be replayed.
+   * null when the content cannot be replayed. With `enter`, the step the walk
+   * stops in front of is entered as the page would enter it: the things that
+   * happen as it begins (a teammate pushes, a setting is switched on) happen.
    */
-  function replay(setup, steps, upTo) {
+  function replay(setup, steps, upTo, enter) {
     try {
       var sim = GG.gitsim.fromSetup(setup), after = [];
+      var begin = function (step) { (step && step.before || []).forEach(function (line) { sim.run(line, { silent: true }); }); };
       for (var i = 0; i < steps.length && i < upTo; i++) {
         var step = steps[i];
-        (step.before || []).forEach(function (line) { sim.run(line, { silent: true }); });
+        begin(step);
         (step.suggest || []).forEach(function (line) { sim.run(line); });
         if (step.plan) sim.startPlan(sim.planFromSpec(step.plan));
         var spec = sim.graph('local');
         after.push({ spec: spec, shape: GG.graph.shape(spec) });
       }
+      if (enter) begin(steps[upTo]);
+      sim.frames = [];
       return { sim: sim, after: after };
     } catch (e) {
       return null;
