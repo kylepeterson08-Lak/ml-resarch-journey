@@ -223,4 +223,76 @@ learner: `!origin` creates the remote, `!teammate` pushes a commit to it,
 and `!bigfile path=... size=150` creates a file of a stated size in megabytes.
 
 The `check` vocabulary is the list `LAB_CHECKS` in `tools/validate.py`. Each
-name is implemented in `evaluate()` in `src/js/gitsim.js`.
+name is implemented in `evaluate()` in `src/js/gitsim.js`. Two checks reach
+outside the repository's commits: `tagPushed` (a tag is on the simulated
+GitHub side) and `workflowClean: {"path": ".github/workflows/ci.yml"}` (the
+file parses and the Workflow reader raises no error and no warning; add
+`"warnings": true` to let warnings pass). A step with `workflowClean` shows
+the reader's findings in the step panel as the learner edits.
+
+### Decision steps
+
+A step can be a decision instead of commands. It has `goal`, `say` (the
+question) and `decide`, a list of two to four choices, each with `text`,
+`verdict` (`best`, `ok` or `bad`) and `feedback`. Exactly one choice is
+`best`. Picking it moves the lab on and its feedback stays on screen as the
+"Done" note. The other choices explain themselves and ask again. A decision
+changes nothing in the repository, so it needs no `check`.
+
+```json
+{
+  "goal": "Decide what to do first",
+  "say": "A key was pushed by mistake. What is the first move?",
+  "decide": [
+    { "text": "Revoke the key", "verdict": "best", "feedback": "A revoked key is worthless to whoever copied it." },
+    { "text": "Delete the file and push", "verdict": "bad", "feedback": "The key is still in history and still valid." }
+  ]
+}
+```
+
+### Incidents
+
+An incident is a lab with `"kind": "incident"`. Something has already gone
+wrong when it opens, or goes wrong in the first step. It names the lesson
+that covers it in `"lesson"` (an incident belongs to no single lesson's
+flow), and its last step is a decision about what to tell the team. The
+labs page lists incidents in their own section.
+
+### What the learner sees that you do not write
+
+- **What Git just did.** After every command the lab says what changed, in
+  sentences built from the repository itself: a new commit, a label that
+  moved and in which direction, commits that became unreachable. You do not
+  write these. Use `after` for the meaning, not for the mechanics.
+- **Undo and the timeline.** Any action can be taken back, so a step never
+  needs to warn that a command cannot be undone here.
+- **Challenge mode.** Any guided lab can be run with the commands hidden.
+  The learner sees the `goal`, a picture of the graph to aim for (drawn by
+  replaying your `suggest` commands), and three hints on request: your
+  `say`, then your `hint`, then the commands. So write the `goal` so that it
+  states an outcome and does not give the command away, and keep the command
+  itself out of the first sentence of `say` where you can.
+
+## The capstone
+
+`content/capstone.json` is one project in chapters:
+
+```json
+{
+  "title": "...", "intro": "...", "outro": "...",
+  "setup": ["git init"],
+  "chapters": [
+    { "id": "capstone-basics", "track": "basics", "title": "...", "minutes": 12,
+      "intro": "...", "steps": [ ... ], "outro": "..." }
+  ]
+}
+```
+
+Steps are written exactly as lab steps are, decisions included. The
+difference is that every chapter continues in the repository the one before
+it left: `setup` runs once. The page saves that repository on the learner's
+device after every action, and "Start here" on a chapter rebuilds it by
+replaying the earlier chapters' `suggest` commands. Two tests guard this:
+one replays the whole project in one run, the other saves and restores the
+repository before every step. A chapter's `outro` is shown when its last
+step is done, and the next chapter's `intro` above its first step.
