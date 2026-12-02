@@ -354,6 +354,17 @@
     return JSON.stringify(copy);
   };
 
+  /**
+   * Some commands do several things in a row: a rebase replays commits one at
+   * a time, a pull fetches and then merges. Each stop along the way is kept as
+   * a frame, {caption, graph}, so the page can show them one after another.
+   * The frames belong to the last command only.
+   */
+  Sim.prototype.frame = function (caption) {
+    if (!this.frames) this.frames = [];
+    this.frames.push({ caption: caption, graph: this.graph('local') });
+  };
+
   /** A simulator rebuilt from snapshot() text. Throws if the text is not a snapshot. */
   function restore(text) {
     var data = JSON.parse(text), sim = new Sim();
@@ -614,7 +625,7 @@
     var silent = opts && opts.silent;
     line = String(line).trim();
     if (!line) return { out: '', err: false };
-    if (!silent) this.ran.push(line);
+    if (!silent) { this.ran.push(line); this.frames = []; }
     var tokens;
     try { tokens = tokenize(line); } catch (e) { return { out: e.message, err: true }; }
 
@@ -1541,7 +1552,11 @@
     var P = this.pending;
     while (P.todo.length) {
       var item = P.todo[0], c = this.commits[item.sha], cur = this.headSha();
-      if (item.action === 'drop') { P.todo.shift(); continue; }
+      if (item.action === 'drop') {
+        P.todo.shift();
+        this.frame('Leaves out \u201c' + this.subject(c.sha) + '\u201d, as the plan says.');
+        continue;
+      }
       var result = this.mergeTrees(this.tree(c.parents[0]), this.tree(cur), c.tree,
         { ours: 'HEAD', theirs: this.short(c.sha) + ' (' + this.subject(c.sha) + ')' });
       if (result.conflicts.length) {
@@ -1577,13 +1592,20 @@
       var prev = this.commits[cur];
       sha = this.newCommit(prev.parents, tree, item.action === 'squash' ? prev.message + '\n\n' + c.message : prev.message, prev.author);
     } else {
-      if (treesEqual(tree, this.tree(cur))) { this.setCleanTree(tree); return; } // the change is already there
+      if (treesEqual(tree, this.tree(cur))) {
+        this.setCleanTree(tree); // the change is already there
+        this.frame('Skips \u201c' + this.subject(c.sha) + '\u201d: its change is already in the new base.');
+        return;
+      }
       sha = this.newCommit([cur], tree, item.action === 'reword' && item.message ? item.message : c.message, c.author);
     }
     P.applied++;
     this.setCleanTree(tree);
     this.head.sha = sha;
     this.reflog.unshift({ sha: sha, msg: 'rebase (' + item.action + '): ' + this.subject(sha) });
+    this.frame(meld
+      ? 'Folds \u201c' + this.subject(c.sha) + '\u201d into the commit before it. That commit is rebuilt as ' + this.short(sha) + '.'
+      : 'Replays \u201c' + this.subject(c.sha) + '\u201d on the new base. It is a new commit, ' + this.short(sha) + ': same change, new parent, new id.');
   };
 
   /** The commits a rebase onto `onto` would replay, oldest first. Merge commits are flattened away. */
@@ -1616,6 +1638,7 @@
     this.reflog.unshift({ sha: onto, msg: 'rebase (start): checkout ' + label });
     this.setCleanTree(this.tree(onto));
     this.head = { type: 'detached', sha: onto };
+    this.frame('The rebase starts by moving to the new base, ' + this.short(onto) + '. The commits to replay are still where they were.');
     return this.rebaseLoop();
   };
 
@@ -1642,6 +1665,7 @@
       first = false;
     });
     this.todoPlan = null;
+    this.frames = [];
     return this.beginRebase(plan.branch, plan.onto, plan.label, items.map(function (i) {
       return { sha: i.sha, action: i.action, message: i.message };
     }));
@@ -1894,6 +1918,7 @@
       var b = ref.slice(7);
       if (!server[b] && prune) { L.push(' - [deleted]         (none) -> ' + ref); delete self.tracking[ref]; }
     });
+    if (L.length) this.frame('The fetch copies what is new on GitHub into your clone and updates the origin labels. Your own branches have not moved.');
     return L.length ? 'From ' + this.remote.url.replace(/\.git$/, '') + '\n' + L.join('\n') : '';
   };
 
@@ -2208,6 +2233,113 @@
   };
 
   // ------------------------------------------------------------------
+  // What just happened
+  // ------------------------------------------------------------------
+
+  function tick(text) { return '`' + text + '`'; }
+  function countOf(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+
+  /**
+   * Say in plain sentences what changed between two graphs of a repository
+   * (the objects graph() returns). side 'server' words it for the GitHub side.
+   * Returns [] when the picture did not change.
+   */
+  function describeChange(before, after, side) {
+    var lines = [], onGitHub = side === 'server';
+    before = before || { commits: [], branches: {}, remotes: {}, tags: {}, head: null };
+    after = after || { commits: [], branches: {}, remotes: {}, tags: {}, head: null };
+    var was = {}, now = {};
+    before.commits.forEach(function (c) { was[c.id] = c; });
+    after.commits.forEach(function (c) { now[c.id] = c; });
+
+    function isAncestor(a, b) {
+      var seen = {}, stack = [b];
+      while (stack.length) {
+        var id = stack.pop();
+        if (id === a) return true;
+        if (seen[id] || !now[id]) continue;
+        seen[id] = true;
+        (now[id].parents || []).forEach(function (p) { stack.push(p); });
+      }
+      return false;
+    }
+
+    var fresh = after.commits.filter(function (c) { return !was[c.id] && !c.ghost; });
+    if (fresh.length === 1) {
+      lines.push((onGitHub ? 'GitHub received commit ' : 'New commit ') + tick(fresh[0].id) + ': \u201c' + fresh[0].msg + '\u201d.' +
+        ((fresh[0].parents || []).length > 1 ? ' It has two parents, so it joins two lines of work.' : ''));
+    } else if (fresh.length > 1) {
+      var tip = fresh[fresh.length - 1];
+      lines.push((onGitHub ? 'GitHub received ' : '') + countOf(fresh.length, onGitHub ? 'commit' : 'new commit') + ', the newest is ' + tick(tip.id) + ': \u201c' + tip.msg + '\u201d.');
+    }
+
+    var where = onGitHub ? 'On GitHub, ' : '';
+    Object.keys(after.branches).forEach(function (b) {
+      var old = before.branches[b], at = after.branches[b];
+      if (!old) lines.push(where + (onGitHub ? 'a new branch ' : 'New branch ') + tick(b) + (onGitHub ? '' : ', pointing at ' + tick(at)) + '.');
+      else if (old !== at) {
+        lines.push(where + (onGitHub ? 'branch ' : 'Branch ') + tick(b) + (isAncestor(old, at) ? ' moved forward to ' + tick(at) + '.'
+          : isAncestor(at, old) ? ' moved back to ' + tick(at) + '.'
+            : ' now points at ' + tick(at) + ', a different line of history from ' + tick(old) + '.'));
+      }
+    });
+    Object.keys(before.branches).forEach(function (b) {
+      if (!after.branches[b]) lines.push(where + (onGitHub ? 'branch ' : 'Branch ') + tick(b) + ' is gone.' + (onGitHub ? '' : ' A branch is a label: its commits stay while anything else points at them.'));
+    });
+    if (onGitHub) return lines;
+
+    var headWas = before.head, headNow = after.head;
+    if (headNow && headWas !== headNow) {
+      if (after.branches[headNow]) lines.push('HEAD is on ' + tick(headNow) + ': a new commit will move that branch.');
+      else if (!before.branches[headWas] && lines.length) { /* HEAD followed a detached commit that was already described */ }
+      else lines.push('HEAD is detached at ' + tick(headNow) + ': no branch will follow a commit made here.');
+    }
+
+    var lost = after.commits.filter(function (c) { return c.ghost && was[c.id] && !was[c.id].ghost; });
+    var back = after.commits.filter(function (c) { return !c.ghost && was[c.id] && was[c.id].ghost; });
+    if (lost.length) {
+      lines.push(countOf(lost.length, 'commit') + (lost.length === 1 ? ' is' : ' are') + ' no longer reachable from any branch. ' +
+        (lost.length === 1 ? 'It is' : 'They are') + ' dashed in the graph and still in the reflog.');
+    }
+    if (back.length) lines.push(countOf(back.length, 'commit') + (back.length === 1 ? ' is' : ' are') + ' reachable again.');
+
+    Object.keys(after.remotes || {}).forEach(function (r) {
+      if ((before.remotes || {})[r] !== after.remotes[r]) lines.push(tick(r) + ' now points at ' + tick(after.remotes[r]) + ': what your clone last saw on GitHub.');
+    });
+    Object.keys(before.remotes || {}).forEach(function (r) {
+      if (!(after.remotes || {})[r]) lines.push(tick(r) + ' was removed from your clone.');
+    });
+    Object.keys(after.tags || {}).forEach(function (t) {
+      if (!(before.tags || {})[t]) lines.push('New tag ' + tick(t) + ' at ' + tick(after.tags[t]) + '. A tag does not move when you commit.');
+    });
+    Object.keys(before.tags || {}).forEach(function (t) {
+      if (!(after.tags || {})[t]) lines.push('Tag ' + tick(t) + ' was deleted.');
+    });
+    return lines;
+  }
+
+  /**
+   * The same for the working tree and the staging area, from two status()
+   * results. Used when a command changed no commit and no label.
+   */
+  function describeStatus(before, after) {
+    var lines = [];
+    function paths(list) { return (list || []).map(function (f) { return f.path || f; }); }
+    function added(a, b) { var have = {}; paths(a).forEach(function (p) { have[p] = true; }); return paths(b).filter(function (p) { return !have[p]; }); }
+    function list(items) { return items.map(tick).join(', '); }
+    var staged = added(before.staged, after.staged), unstagedNow = added(before.unstaged, after.unstaged);
+    var conflicts = added(before.conflicted, after.conflicted), solved = added(after.conflicted, before.conflicted);
+    var untracked = added(before.untracked, after.untracked);
+    if (conflicts.length) lines.push('Conflict in ' + list(conflicts) + '. The operation is paused until you choose what the file should say.');
+    if (solved.length && !after.conflicted.length && after.pending) lines.push('No conflicts are left. Finish the ' + after.pending + ' to record the result.');
+    if (staged.length) lines.push('Staged for the next commit: ' + list(staged) + '.');
+    if (unstagedNow.length) lines.push('Changed and not staged: ' + list(unstagedNow) + '.');
+    if (untracked.length) lines.push('New and not tracked: ' + list(untracked) + '.');
+    if (!lines.length && !before.clean && after.clean) lines.push('The working tree is clean: nothing is waiting to be committed.');
+    return lines;
+  }
+
+  // ------------------------------------------------------------------
   // Lab checks
   // ------------------------------------------------------------------
 
@@ -2287,7 +2419,7 @@
   }
 
   return {
-    Sim: Sim, fromSetup: fromSetup, restore: restore, evaluate: evaluate,
+    Sim: Sim, fromSetup: fromSetup, restore: restore, evaluate: evaluate, describeChange: describeChange, describeStatus: describeStatus,
     diff3: diff3, diffLines: diffLines, toLines: toLines, fromLines: fromLines, tokenize: tokenize
   };
 });

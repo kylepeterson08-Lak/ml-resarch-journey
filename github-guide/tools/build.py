@@ -100,6 +100,13 @@ def assemble(loaded: dict) -> dict:
     terms = {t["term"].strip().lower() for l in written for t in l.get("terms", [])}
     commands = {c["cmd"] for l in written for c in l.get("commands", [])}
 
+    # The capstone gets an id from its content, as lessons do. A saved project
+    # from an older version of the content is then known to be out of date.
+    capstone = loaded.get("capstone")
+    if capstone:
+        capstone = dict(capstone)
+        capstone["sha"] = content_sha(capstone)[:7]
+
     # The Workflow reader's first example is this repository's real workflow,
     # read at build time so the example can never drift from the file.
     workflow_file = ROOT.parent / ".github" / "workflows" / "guide.yml"
@@ -118,7 +125,7 @@ def assemble(loaded: dict) -> dict:
         "labs": labs,
         "drills": loaded["drills"],
         "placement": loaded["placement"],
-        "capstone": loaded.get("capstone"),
+        "capstone": capstone,
         "build": {
             "version": manifest["site"]["version"],
             "commit": git_commit(),

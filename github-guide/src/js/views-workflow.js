@@ -76,11 +76,17 @@
 
   GG.views.workflow = function () {
     document.title = 'Workflow reader · ' + GG.data.site.title;
-    var samples = [
+    var samples = [];
+    // A file sent over from the practice lab or the capstone comes first, once.
+    if (GG.workflowDraft && GG.workflowDraft.text) {
+      samples.push({ id: 'draft', label: 'From the practice lab: ' + GG.workflowDraft.path, text: GG.workflowDraft.text });
+      GG.workflowDraft = null;
+    }
+    samples = samples.concat([
       { id: 'guide', label: 'This guide’s own workflow', text: (GG.data.workflow && GG.data.workflow.guide) || NIGHTLY },
       { id: 'risky', label: 'A workflow with problems to find', text: RISKY },
       { id: 'nightly', label: 'A nightly matrix build', text: NIGHTLY }
-    ];
+    ]);
     var output = h('div.stack', { 'aria-live': 'polite' });
     var area = h('textarea', { id: 'wf-text', rows: '14', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off', 'aria-describedby': 'wf-help' });
     area.value = samples[0].text;

@@ -762,3 +762,88 @@ test('a pushed tag is visible on the simulated GitHub side', () => {
   assert.equal(evaluate({ tagPushed: 'v0.1.0' }, sim, []), true);
   assert.equal(sim.run('git push --tags').out, 'Everything up-to-date');
 });
+
+
+// ---------------------------------------------------------------- what just happened
+
+const { describeChange, describeStatus } = require('../src/js/gitsim.js');
+
+/** Run a command and return the sentences that say what it changed. */
+function told(sim, line) {
+  const before = sim.graph('local'), serverBefore = sim.graph('server'), statusBefore = sim.status();
+  const res = sim.run(line);
+  const lines = describeChange(before, sim.graph('local')).concat(sim.remote ? describeChange(serverBefore, sim.graph('server'), 'server') : []);
+  return { res, lines, status: describeStatus(statusBefore, sim.status()), text: lines.join(' ') };
+}
+
+test('each kind of change to the graph is told in a sentence', () => {
+  const sim = fromSetup(['git init', 'echo one > a.txt', 'git add .', 'git commit -m one']);
+  assert.deepEqual(told(sim, 'git status').lines, [], 'looking changes nothing');
+  assert.match(told(sim, 'git switch -c feature').text, /New branch `feature`.*HEAD is on `feature`/);
+  sim.run('echo two > b.txt');
+  assert.match(told(sim, 'git add b.txt').status.join(' '), /Staged for the next commit: `b.txt`/);
+  const commit = told(sim, 'git commit -m two');
+  assert.match(commit.text, /New commit `[0-9a-f]{7}`: “two”\..*Branch `feature` moved forward/);
+  assert.match(told(sim, 'git switch main').text, /HEAD is on `main`/);
+  assert.match(told(sim, 'git merge feature').text, /Branch `main` moved forward/);
+  assert.match(told(sim, 'git tag v1').text, /New tag `v1`/);
+  assert.match(told(sim, 'git reset --hard HEAD~1').text, /Branch `main` moved back/);
+  assert.match(told(sim, 'git switch --detach HEAD').text, /HEAD is detached/);
+  sim.run('git switch main');
+  assert.match(told(sim, 'git branch -D feature').text, /Branch `feature` is gone/);
+});
+
+test('a reset that orphans commits says they are still in the reflog, and a recovery says they are back', () => {
+  const sim = fromSetup(['git init', 'echo 1 > a', 'git add .', 'git commit -m one', 'echo 2 > a', 'git commit -am two', 'echo 3 > a', 'git commit -am three']);
+  assert.match(told(sim, 'git reset --hard HEAD~2').text, /2 commits are no longer reachable.*still in the reflog/);
+  assert.match(told(sim, 'git reset --hard HEAD@{1}').text, /2 commits are reachable again/);
+});
+
+test('a merge commit is called out, and so is a push on the GitHub side', () => {
+  const sim = fromSetup(['git init', 'echo 1 > a', 'git add .', 'git commit -m one', '!origin', 'git switch -c side', 'echo s > s', 'git add .', 'git commit -m side',
+    'git switch main', 'echo m > m', 'git add .', 'git commit -m main']);
+  assert.match(told(sim, 'git merge side').text, /two parents, so it joins two lines of work/);
+  const push = told(sim, 'git push');
+  assert.match(push.text, /GitHub received 3 commits/);
+  assert.match(push.text, /On GitHub, branch `main` moved forward/);
+  assert.match(push.text, /`origin\/main` now points at/);
+  sim.run('!teammate file=t.txt text=hello msg="Add t"');
+  const fetch = told(sim, 'git fetch');
+  assert.match(fetch.text, /`origin\/main` now points at/);
+  assert.doesNotMatch(fetch.text, /Branch `main`/, 'a fetch does not move your own branch');
+});
+
+test('a rebase leaves a frame for every commit it replays, in order', () => {
+  const sim = fromSetup(['git init', 'echo 1 > a', 'git add .', 'git commit -m base', 'git switch -c topic', 'echo t1 > t1', 'git add .', 'git commit -m "topic one"',
+    'echo t2 > t2', 'git add .', 'git commit -m "topic two"', 'git switch main', 'echo m > m', 'git add .', 'git commit -m "main moved"', 'git switch topic']);
+  const before = sim.graph('local').commits.length;
+  sim.run('git rebase main');
+  assert.equal(sim.frames.length, 3, sim.frames.map(f => f.caption).join(' | '));
+  assert.match(sim.frames[0].caption, /starts by moving to the new base/);
+  assert.match(sim.frames[1].caption, /Replays “topic one”.*new commit/);
+  assert.match(sim.frames[2].caption, /Replays “topic two”/);
+  assert.deepEqual(sim.frames.map(f => f.graph.commits.length), [before, before + 1, before + 2], 'each frame shows one more commit');
+  assert.equal(sim.frames[1].graph.branches.topic, sim.frames[0].graph.branches.topic, 'the branch label waits until the rebase finishes');
+  sim.run('git status');
+  assert.deepEqual(sim.frames, [], 'frames belong to the last command only');
+  assert.doesNotMatch(sim.snapshot(), /"frames"/, 'frames are working memory and are not saved');
+});
+
+test('a plan started from the plan editor leaves frames for fold and drop as well', () => {
+  const sim = fromSetup(['git init', 'echo 1 > a', 'git add .', 'git commit -m base', 'git switch -c topic', 'echo x > x', 'git add .', 'git commit -m "Add x"',
+    'echo y >> x', 'git commit -am wip', 'echo d > d', 'git add .', 'git commit -m debug']);
+  sim.run('git rebase -i main');
+  sim.startPlan(sim.planFromSpec([{ pick: 'Add x' }, { fixup: 'wip' }, { drop: 'debug' }]));
+  const captions = sim.frames.map(f => f.caption).join(' | ');
+  assert.match(captions, /Replays “Add x”/);
+  assert.match(captions, /Folds “wip” into the commit before it/);
+  assert.match(captions, /Leaves out “debug”/);
+});
+
+test('a pull shows the fetch as its own frame before the merge', () => {
+  const sim = fromSetup(['git init', 'echo 1 > a', 'git add .', 'git commit -m one', '!origin', '!teammate file=t.txt text=hello msg="Add t"']);
+  sim.run('git pull');
+  assert.equal(sim.frames.length, 1);
+  assert.match(sim.frames[0].caption, /Your own branches have not moved/);
+  assert.notEqual(sim.frames[0].graph.remotes['origin/main'], sim.frames[0].graph.branches.main);
+});

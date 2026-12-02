@@ -243,6 +243,9 @@
     });
   }
 
+  GG.ui = GG.ui || {};
+  GG.ui.renderAnswer = renderAnswer;
+
   function askPart(lesson) {
     var answer = h('div.stack.ask-answer', { role: 'status', 'aria-live': 'polite' });
     var input = h('textarea', { id: GG.uid('ask'), rows: '2', maxlength: '500', placeholder: 'For example: when would I rebase instead?' });
@@ -514,6 +517,7 @@
 
     // Every part can be flagged as unclear, where the host offers a way to reach the author.
     Array.prototype.forEach.call(root.querySelectorAll('.part'), function (partEl) {
+      if (partEl.getAttribute('data-part') === 'notes') return;   // your own notes are not the author's to fix
       partEl.setAttribute('data-comment-target', '');
       partEl.appendChild(h('p.part-flag', { 'data-needs': 'feedback', hidden: !GG.platform.feedback || null },
         h('button.btn.quiet.sm', { type: 'button', onclick: function () {

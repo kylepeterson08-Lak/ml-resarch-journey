@@ -6,6 +6,10 @@
  * lane, labels are stacked so they never overlap, and every figure carries
  * a text description for readers who cannot see it.
  *
+ * render(spec) draws a graph once. live() returns a graph that stays on the
+ * page and moves from each state to the next: commits appear, labels slide,
+ * the ring around HEAD travels. With reduced motion it simply changes.
+ *
  * Input:
  *   { commits: [{id, parents, msg, ghost}],   oldest first
  *     branches: {name: commitId}, remotes: {...}, tags: {...},
@@ -111,20 +115,32 @@
       (n.c.parents || []).forEach(function (pid, k) {
         var p = byId[pid];
         if (!p) return;
-        var d;
-        if (p.lane === n.lane) d = 'M' + p.x + ',' + p.y + ' L' + n.x + ',' + n.y;
-        else if (k === 0) {
-          // branching off: drop to the new lane right away, then run along it
-          d = 'M' + p.x + ',' + p.y + ' C' + (p.x + DX / 2) + ',' + p.y + ' ' + (p.x + DX / 2) + ',' + n.y + ' ' + (p.x + DX) + ',' + n.y + ' L' + n.x + ',' + n.y;
-        } else {
-          // merging in: run along the source lane, then curve into the merge
-          d = 'M' + p.x + ',' + p.y + ' L' + (n.x - DX) + ',' + p.y + ' C' + (n.x - DX / 2) + ',' + p.y + ' ' + (n.x - DX / 2) + ',' + n.y + ' ' + n.x + ',' + n.y;
-        }
-        edges.push({ d: d, lane: k === 0 ? n.lane : p.lane, ghost: !!(n.c.ghost || p.c.ghost) });
+        var shape = p.lane === n.lane ? 'line' : k === 0 ? 'fork' : 'join';
+        edges.push({
+          d: edgePath(shape, p.x, p.y, n.x, n.y), shape: shape, from: p.c.id, to: n.c.id,
+          lane: k === 0 ? n.lane : p.lane, ghost: !!(n.c.ghost || p.c.ghost)
+        });
       });
     });
 
     return { nodes: nodes, edges: edges, width: Math.ceil(maxX - minX + EDGE * 2), height: Math.ceil(height), byId: byId };
+  }
+
+  /** The line from a parent at (px, py) to its child at (nx, ny). */
+  function edgePath(shape, px, py, nx, ny) {
+    if (shape === 'line') return 'M' + px + ',' + py + ' L' + nx + ',' + ny;
+    // branching off: drop to the new lane right away, then run along it
+    if (shape === 'fork') return 'M' + px + ',' + py + ' C' + (px + DX / 2) + ',' + py + ' ' + (px + DX / 2) + ',' + ny + ' ' + (px + DX) + ',' + ny + ' L' + nx + ',' + ny;
+    // merging in: run along the source lane, then curve into the merge
+    return 'M' + px + ',' + py + ' L' + (nx - DX) + ',' + py + ' C' + (nx - DX / 2) + ',' + py + ' ' + (nx - DX / 2) + ',' + ny + ' ' + nx + ',' + ny;
+  }
+
+  /** A stable name for a label, so the same label can be followed from one picture to the next. */
+  function labelKey(label) {
+    if (label.cls === 'is-remote') return 'remote:' + label.text;
+    if (label.cls === 'is-tag') return 'tag:' + label.text.replace(/^tag: /, '');
+    if (label.cls === 'is-head') return label.text === 'HEAD' ? 'head' : 'branch:' + label.text.replace(/^HEAD \u2192 /, '');
+    return 'branch:' + label.text;
   }
 
   function laneColor(lane) {
@@ -152,10 +168,12 @@
   }
 
   /**
-   * Draw a graph. Returns a <figure>.
-   * opts: {caption, title, scrollEnd}
+   * Draw a graph and keep hold of its parts.
+   * opts: {caption, title, scrollEnd, hideIds}
+   * Returns {fig, svg, scroller, details, L, nodes, pills, ring, edges}: the
+   * figure, and every moving part by a stable name with its position.
    */
-  function render(spec, opts) {
+  function draw(spec, opts) {
     opts = opts || {};
     var L = layout(spec), s = GG.s;
     var highlight = spec.highlight || [];
@@ -163,45 +181,187 @@
       viewBox: '0 0 ' + L.width + ' ' + L.height, width: L.width, height: L.height,
       role: 'img', 'aria-label': (opts.title ? opts.title + '. ' : '') + describe(spec), style: 'max-width:none'
     });
+    svg.style.setProperty('--gw', L.width + 'px');   // its natural width, for layouts that shrink it to fit
+    var parts = { L: L, svg: svg, nodes: {}, pills: {}, ring: null, edges: [] };
 
     L.edges.forEach(function (e) {
-      svg.appendChild(s('path.g-edge', { d: e.d, style: 'stroke:' + laneColor(e.lane), 'stroke-dasharray': e.ghost ? '4 4' : null, opacity: e.ghost ? '0.6' : null }));
+      var el = s('path.g-edge', { d: e.d, style: 'stroke:' + laneColor(e.lane), 'stroke-dasharray': e.ghost ? '4 4' : null, opacity: e.ghost ? '0.6' : null });
+      svg.appendChild(el);
+      parts.edges.push({ el: el, from: e.from, to: e.to, shape: e.shape, opacity: e.ghost ? 0.6 : 1 });
     });
 
+    var pillLayer = [];
     L.nodes.forEach(function (n) {
       var g = s('g', { class: n.c.ghost ? 'g-ghost' : '' });
       g.appendChild(s('title', null, n.c.id + (n.c.msg ? ': ' + n.c.msg : '')));
       if (highlight.indexOf(n.c.id) !== -1) g.appendChild(s('circle.g-hi', { cx: n.x, cy: n.y, r: R + 7 }));
-      var isHead = n.labels.some(function (l) { return l.cls === 'is-head'; });
-      if (isHead) g.appendChild(s('circle.g-ring', { cx: n.x, cy: n.y, r: R + 4 }));
       g.appendChild(s('circle.g-node', {
         cx: n.x, cy: n.y, r: R,
         style: n.c.ghost ? 'stroke:' + laneColor(n.lane) : 'fill:' + laneColor(n.lane)
       }));
-      g.appendChild(s('text.g-id', { x: n.x, y: n.y + R + 13 }, String(n.c.id)));
+      if (!opts.hideIds) g.appendChild(s('text.g-id', { x: n.x, y: n.y + R + 13 }, String(n.c.id)));
+      svg.appendChild(g);
+      parts.nodes[n.c.id] = { el: g, x: n.x, y: n.y };
+
+      if (n.labels.some(function (l) { return l.cls === 'is-head'; })) {
+        var ring = s('circle.g-ring', { cx: n.x, cy: n.y, r: R + 4 });
+        parts.ring = { el: ring, x: n.x, y: n.y };
+      }
       n.labels.forEach(function (label) {
         var py = n.y - R - 6 - (label.level + 1) * (PILL_H + PILL_GAP) + PILL_GAP;
         var pill = s('g', { class: 'g-pill ' + label.cls });
         pill.appendChild(s('rect', { x: n.x - label.w / 2, y: py, width: label.w, height: PILL_H, rx: label.cls === 'is-tag' ? 2 : 9 }));
         pill.appendChild(s('text', { x: n.x, y: py + 13, 'text-anchor': 'middle' }, label.text));
-        g.appendChild(pill);
+        pillLayer.push(pill);
+        parts.pills[labelKey(label)] = { el: pill, x: n.x, y: py };
       });
-      svg.appendChild(g);
     });
+    // The ring and the labels are drawn last, so they sit above every commit and line.
+    if (parts.ring) svg.appendChild(parts.ring.el);
+    pillLayer.forEach(function (pill) { svg.appendChild(pill); });
 
-    var scroller = GG.h('div.graph-scroll', { tabindex: '0', role: 'group', 'aria-label': 'Commit graph, scrolls sideways' }, svg);
-    var fig = GG.h('figure.graph', null,
+    parts.scroller = GG.h('div.graph-scroll', { tabindex: '0', role: 'group', 'aria-label': 'Commit graph, scrolls sideways' }, svg);
+    parts.details = GG.h('details', null, GG.h('summary', null, 'Read this graph as text'), textList(spec, L));
+    parts.fig = GG.h('figure.graph', null,
       opts.title ? GG.h('div.xs.muted.mono', { style: 'margin-bottom:.35rem' }, opts.title) : null,
-      scroller,
+      parts.scroller,
       opts.caption ? GG.h('figcaption', null, GG.inline(opts.caption)) : null,
-      GG.h('details', null, GG.h('summary', null, 'Read this graph as text'), textList(spec, L))
+      parts.details
     );
     if (opts.scrollEnd) {
       // show the newest commit, which is at the right-hand end
-      setTimeout(function () { scroller.scrollLeft = scroller.scrollWidth; }, 0);
+      setTimeout(function () { parts.scroller.scrollLeft = parts.scroller.scrollWidth; }, 0);
     }
-    return fig;
+    return parts;
   }
 
-  GG.graph = { layout: layout, render: render, describe: describe };
+  /** Draw a graph once. Returns a <figure>. opts: {caption, title, scrollEnd, hideIds} */
+  function render(spec, opts) {
+    return draw(spec, opts).fig;
+  }
+
+  function stillPreferred() {
+    try {
+      return document.documentElement.getAttribute('data-motion') === 'reduce' ||
+        (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) { return false; }
+  }
+
+  function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+
+  /**
+   * A graph that stays on the page. update(spec, {animate, ms}) moves it to a
+   * new state and resolves when it has arrived. A second update while one is
+   * running finishes the first at once.
+   * opts: {title, hideIds}
+   */
+  function live(opts) {
+    opts = opts || {};
+    var el = GG.h('div.graph-live'), scene = null, frame = 0, finish = null;
+
+    function settle() {
+      if (frame) { window.cancelAnimationFrame(frame); frame = 0; }
+      if (finish) { var done = finish; finish = null; done(); }
+    }
+
+    function update(spec, how) {
+      how = how || {};
+      settle();
+      var prev = scene, next = draw(spec, { title: opts.title, hideIds: opts.hideIds });
+      var hadFocus = prev && document.activeElement === prev.scroller;
+      var scrollFrom = prev ? prev.scroller.scrollLeft : 0;
+      if (prev && prev.details.open) next.details.open = true;
+      GG.clear(el).appendChild(next.fig);
+      scene = next;
+      if (hadFocus) next.scroller.focus({ preventScroll: true });
+      var scrollTo = Math.max(0, next.scroller.scrollWidth - next.scroller.clientWidth);
+
+      if (!prev || !how.animate || stillPreferred()) {
+        next.scroller.scrollLeft = scrollTo;
+        return Promise.resolve();
+      }
+      next.scroller.scrollLeft = scrollFrom;
+
+      // Where every part was, and where it is going.
+      var movers = [], entering = [];
+      Object.keys(next.nodes).forEach(function (id) {
+        var now = next.nodes[id], was = prev.nodes[id];
+        if (!was) entering.push({ part: now, scale: true });
+        else if (was.x !== now.x || was.y !== now.y) movers.push({ part: now, dx: was.x - now.x, dy: was.y - now.y });
+      });
+      Object.keys(next.pills).forEach(function (key) {
+        var now = next.pills[key], was = prev.pills[key];
+        if (!was) entering.push({ part: now, scale: false });
+        else if (was.x !== now.x || was.y !== now.y) movers.push({ part: now, dx: was.x - now.x, dy: was.y - now.y });
+      });
+      if (next.ring) {
+        if (!prev.ring) entering.push({ part: next.ring, scale: false });
+        else if (prev.ring.x !== next.ring.x || prev.ring.y !== next.ring.y) movers.push({ part: next.ring, dx: prev.ring.x - next.ring.x, dy: prev.ring.y - next.ring.y });
+      }
+      function at(id, e) {
+        var now = next.nodes[id], was = prev.nodes[id];
+        return was ? { x: was.x + (now.x - was.x) * e, y: was.y + (now.y - was.y) * e } : now;
+      }
+      var lines = next.edges.map(function (edge) {
+        return { edge: edge, isNew: !prev.nodes[edge.from] || !prev.nodes[edge.to] };
+      });
+
+      function paint(e) {
+        movers.forEach(function (m) {
+          m.part.el.setAttribute('transform', 'translate(' + (m.dx * (1 - e)).toFixed(2) + ',' + (m.dy * (1 - e)).toFixed(2) + ')');
+        });
+        entering.forEach(function (n) {
+          n.part.el.setAttribute('opacity', e.toFixed(3));
+          if (n.scale) {
+            var k = 0.4 + 0.6 * e;
+            n.part.el.setAttribute('transform', 'translate(' + n.part.x + ',' + n.part.y + ') scale(' + k.toFixed(3) + ') translate(' + (-n.part.x) + ',' + (-n.part.y) + ')');
+          }
+        });
+        lines.forEach(function (l) {
+          var p = at(l.edge.from, e), c = at(l.edge.to, e);
+          l.edge.el.setAttribute('d', edgePath(l.edge.shape, p.x, p.y, c.x, c.y));
+          if (l.isNew) l.edge.el.setAttribute('opacity', (l.edge.opacity * e).toFixed(3));
+        });
+        next.scroller.scrollLeft = scrollFrom + (scrollTo - scrollFrom) * e;
+      }
+      function rest() {
+        movers.forEach(function (m) { m.part.el.removeAttribute('transform'); });
+        entering.forEach(function (n) { n.part.el.removeAttribute('opacity'); n.part.el.removeAttribute('transform'); });
+        lines.forEach(function (l) {
+          var p = next.nodes[l.edge.from], c = next.nodes[l.edge.to];
+          l.edge.el.setAttribute('d', edgePath(l.edge.shape, p.x, p.y, c.x, c.y));
+          if (l.edge.opacity < 1) l.edge.el.setAttribute('opacity', String(l.edge.opacity)); else l.edge.el.removeAttribute('opacity');
+        });
+        next.scroller.scrollLeft = scrollTo;
+      }
+
+      if (!movers.length && !entering.length) { rest(); return Promise.resolve(); }
+      var ms = how.ms || 460, began = 0;
+      paint(0);
+      return new Promise(function (resolve) {
+        finish = function () { rest(); resolve(); };
+        frame = window.requestAnimationFrame(function step(now) {
+          if (!began) began = now;
+          var t = Math.min(1, (now - began) / ms);
+          paint(ease(t));
+          if (t < 1) frame = window.requestAnimationFrame(step);
+          else { frame = 0; settle(); }
+        });
+      });
+    }
+
+    return { el: el, update: update, settle: settle, clear: function () { settle(); scene = null; GG.clear(el); } };
+  }
+
+  /** A short fingerprint of a graph's shape and labels, ignoring commit ids. Two states that look alike share it. */
+  function shape(spec) {
+    var index = {};
+    (spec.commits || []).forEach(function (c, i) { index[c.id] = i; });
+    function refs(map) { return Object.keys(map || {}).sort().map(function (k) { return k + '@' + index[map[k]]; }).join(','); }
+    return (spec.commits || []).map(function (c) { return (c.parents || []).map(function (p) { return index[p]; }).join('+') + (c.ghost ? 'g' : ''); }).join('|') +
+      ' b:' + refs(spec.branches) + ' r:' + refs(spec.remotes) + ' t:' + refs(spec.tags) +
+      ' h:' + (spec.branches && spec.branches[spec.head] ? spec.head : index[spec.head]);
+  }
+
+  GG.graph = { layout: layout, render: render, live: live, describe: describe, shape: shape };
 })();

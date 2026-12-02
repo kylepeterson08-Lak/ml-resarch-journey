@@ -61,14 +61,18 @@
     }
   }
 
-  var write = GG.debounce(function () {
+  function writeNow() {
     try {
       window.localStorage.setItem(KEY, JSON.stringify(state));
       persistent = true;
     } catch (e) {
       persistent = false;
     }
-  }, 150);
+  }
+  var write = GG.debounce(writeNow, 150);
+  // A page can be closed or put away at any moment, on a phone especially. Save before it goes.
+  window.addEventListener('pagehide', writeNow);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') writeNow(); });
 
   function changed(what) {
     if (what !== 'prefs' && what !== 'last') state.progress.t = Date.now();

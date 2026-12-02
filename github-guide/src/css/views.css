@@ -123,7 +123,8 @@
 
 /* ---------- Practice lab ---------- */
 
-.lab { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); grid-template-areas: "step" "plan" "term" "graph" "files"; }
+/* On one column the graph comes straight after the step: tap a command and watch it happen. */
+.lab { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); grid-template-areas: "step" "plan" "graph" "term" "files"; }
 .lab-step { grid-area: step; border-left: 5px solid var(--line, var(--ink)); }
 .plan { grid-area: plan; border: 2px solid var(--ink); }
 .plan-rows { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.4rem; counter-reset: plan; }
@@ -239,3 +240,41 @@
 /* ---------- Flag a part as unclear ---------- */
 .part-flag { margin: 0; display: flex; justify-content: flex-end; }
 .part-flag[hidden] { display: none; }
+
+/* ---------- Practice lab: what Git just did, undo, timeline, the tutor, challenge ---------- */
+.graph-live[hidden] { display: none; }
+.lab-told { border-left: 4px solid var(--link); background: var(--surface); border-radius: var(--radius-s); padding: 0.55rem 0.75rem; }
+.lab-told[hidden] { display: none; }
+.told-head { margin: 0 0 0.2rem; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.04em; }
+.told-list { margin: 0; padding-left: 1.25em; font-size: var(--t-s); }
+.told-list li + li { margin-top: 0.3em; }
+ul.told-list { list-style: none; padding-left: 0; }
+.term-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; padding: 0.5rem 0.6rem; border-top: 1px solid var(--rule); background: var(--surface); }
+.term-tools .btn[hidden] { display: none; }
+.timeline { flex: 1 1 14rem; min-width: 0; font-size: var(--t-s); }
+.timeline[open] { flex-basis: 100%; }
+.timeline summary { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.25rem; padding: 0.25rem 0.5rem; cursor: pointer; border-radius: var(--radius-s); }
+.timeline-list { margin: 0.4rem 0 0; padding: 0; list-style: none; max-height: 14rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.3rem; counter-reset: tl; }
+.timeline-list li { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.25rem 0.4rem; border: 1px solid var(--rule); border-radius: var(--radius-s); background: var(--paper); }
+.timeline-list li > .mono { min-width: 0; overflow-wrap: anywhere; }
+.timeline-list li.is-here { border-color: var(--ink-2); }
+.explain { padding: 0.7rem 0.8rem; border-top: 1px solid var(--rule); background: var(--surface); }
+.explain[hidden] { display: none; }
+.explain p, .explain ul { font-size: var(--t-s); margin: 0; }
+.lab-target figure.graph { background: var(--paper); border-style: dashed; }
+/* The picture to aim for shrinks to fit its card, down to about three quarters, then scrolls. */
+.lab-target figure.graph svg { width: max(100%, calc(var(--gw) * 0.72)); max-width: var(--gw) !important; height: auto; }
+.lab-hint { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius-s); padding: 0.45rem 0.6rem; margin: 0; }
+
+/* ---------- Capstone project ---------- */
+.chapters { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.chapters li { margin: 0; display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.7rem; background: var(--surface); border: 1px solid var(--rule); border-left: 5px solid var(--line, var(--ink-2)); border-radius: var(--radius-s); }
+.chapters li.is-here { border-color: var(--ink); border-left-color: var(--line, var(--ink)); }
+.chapter-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.chapter-title { font-family: var(--font-display); font-weight: 600; overflow-wrap: anywhere; }
+
+/* ---------- The Workflow reader's verdict inside a lab step ---------- */
+.wf-check { border: 1px solid var(--rule); border-radius: var(--radius-s); background: var(--paper); padding: 0.55rem 0.7rem; }
+.wf-check p { margin: 0; }
+.wf-check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; font-size: var(--t-s); }
+.wf-check-list li { margin: 0; }
