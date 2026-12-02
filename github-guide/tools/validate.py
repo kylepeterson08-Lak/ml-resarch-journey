@@ -62,7 +62,7 @@ LAB_CHECKS = {
     "fileExists", "fileMissing", "headMessage", "parents", "stash",
     "tagExists", "linear", "prOpen", "prMerged", "not", "differentCommit",
     "reachable", "rebasePlanOpen", "exactCommits", "historyHasFile", "ignored",
-    "tagPushed", "workflowClean",
+    "tagPushed", "workflowClean", "tagAnnotated",
 }
 LAB_KINDS = {"incident"}
 PLAN_ACTIONS = {"pick", "reword", "squash", "fixup", "drop"}

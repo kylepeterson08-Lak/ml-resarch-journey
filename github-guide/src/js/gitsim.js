@@ -819,6 +819,12 @@
       this.remote.branches[branch] = this.newCommit([from], tree, kv.msg || 'Update ' + kv.file, 'Sam Rivera <sam@example.com>');
       return '';
     }
+    if (name === 'pushprotection') {
+      // The repository setting that makes GitHub refuse a push carrying a token it recognizes.
+      if (!this.remote) throw new GitError('!pushprotection needs !origin first');
+      this.remote.secretScan = !kv.off;
+      return '';
+    }
     if (name === 'bigfile') {
       // A file of a stated size, for labs about what does not belong in history.
       this.work[kv.path] = '(binary file, ' + (+kv.size) + ' MB)\n';
@@ -1102,12 +1108,31 @@
     return Object.keys(seen).sort(function (x, y) { return self.commits[y].seq - self.commits[x].seq; });
   };
 
+  /**
+   * Did this commit change one of these files or folders? Like Git, a merge counts only
+   * when it differs from every parent: a merge that left the path as one parent had it is left out.
+   */
+  Sim.prototype.touches = function (sha, paths) {
+    var self = this, now = this.commits[sha].tree, parents = this.commits[sha].parents;
+    function differs(was) {
+      return union(now, was).some(function (p) {
+        return now[p] !== was[p] && paths.some(function (want) { return p === want || p.indexOf(want + '/') === 0; });
+      });
+    }
+    return parents.length ? parents.every(function (parent) { return differs(self.tree(parent)); }) : differs({});
+  };
+
   Sim.prototype.git_log = function (args) {
+    // "git log -- <path>" keeps only the commits that changed that file or folder
+    var dashes = args.indexOf('--'), paths = dashes === -1 ? [] : args.slice(dashes + 1).map(normPath);
+    if (dashes !== -1) args = args.slice(0, dashes);
     var a = parseArgs(args, ['-n', '--max-count']), self = this;
     if (!this.headSha() && !a.pos.length) {
       throw new GitError("fatal: your current branch '" + (this.currentBranch() || 'HEAD') + "' does not have any commits yet");
     }
     var list = this.logList(a.pos, a.flags['--all']);
+    if (a.flags['--merges']) list = list.filter(function (s) { return self.commits[s].parents.length > 1; });
+    if (paths.length) list = list.filter(function (s) { return self.touches(s, paths); });
     var n = a.flags['-n'] || a.flags['--max-count'];
     if (n) list = list.slice(0, +n);
     var graph = a.flags['--graph'] ? '* ' : '';
@@ -1895,7 +1920,8 @@
     var a = parseArgs(args);
     if (a.pos[0] === 'add') {
       if (this.remote) throw new GitError('error: remote ' + a.pos[1] + ' already exists.');
-      this.remote = { name: 'origin', url: (a.pos[2] || 'github.com:you/project.git').replace(/^https:\/\//, ''), branches: {}, prs: [], protect: {} };
+      // the address is stored without its "git@" or "https://", which the output adds back where Git would
+      this.remote = { name: 'origin', url: (a.pos[2] || 'github.com:you/project.git').replace(/^https:\/\//, '').replace(/^git@/, ''), branches: {}, prs: [], protect: {} };
       return '';
     }
     if (!this.remote) return '';
@@ -2001,6 +2027,24 @@
         ]).join('\n'), err: true
       };
     }
+    // Push protection, where the repository has it on: a recognizable token stops the push.
+    var secrets = this.remote.secretScan ? this.secretsIn(local) : [];
+    if (secrets.length) {
+      return {
+        out: ['remote: error: GH013: Repository rule violations found for refs/heads/' + branch + '.',
+          'remote:', 'remote: - GITHUB PUSH PROTECTION', 'remote:   Resolve the following violations before pushing again',
+          'remote:', 'remote:   - Push cannot contain secrets', 'remote:'].concat(secrets.map(function (f) {
+          return 'remote:     -- ' + f.name + ' --\nremote:       locations:\nremote:         - commit: ' + self.short(f.sha) + '\nremote:           path: ' + f.path + ':' + f.line;
+        }), [
+          'remote:',
+          'remote:     To push, remove the secret from the commit(s), or follow the link GitHub gives to allow it.',
+          L[0],
+          ' ! [remote rejected] ' + branch + ' -> ' + branch + ' (push declined due to repository rule violations)',
+          "error: failed to push some refs to '" + url + "'",
+          '(Nothing was sent. The commit exists only on your machine, so the secret can still be taken out of it.)'
+        ]).join('\n'), err: true
+      };
+    }
     large.forEach(function (f) {
       L.push('remote: warning: File ' + f.path + ' is ' + f.mb.toFixed(2) + ' MB; this is larger than GitHub\'s recommended maximum file size of 50.00 MB');
     });
@@ -2032,6 +2076,29 @@
     return L.join('\n');
   };
 
+  // Token formats the practice remote's push protection recognizes. GitHub knows the formats
+  // of hundreds of providers. This remote knows one, from a provider that does not exist.
+  var SECRET_FORMATS = [{ name: 'Example Tracker API Key', re: /\btrk_[A-Za-z0-9_]{16,}/ }];
+
+  /** Recognizable tokens added by commits the remote does not have yet: [{name, sha, path, line}]. */
+  Sim.prototype.secretsIn = function (tip) {
+    var have = {}, found = [], self = this;
+    Object.keys(this.remote.branches).forEach(function (b) { Object.assign(have, self.ancestors(self.remote.branches[b])); });
+    Object.keys(this.ancestors(tip)).sort(function (x, y) { return self.commits[x].seq - self.commits[y].seq; }).forEach(function (sha) {
+      if (have[sha]) return;
+      var tree = self.commits[sha].tree, was = self.tree(self.commits[sha].parents[0]);
+      Object.keys(tree).sort().forEach(function (path) {
+        if (tree[path] === was[path]) return;   // only what this commit added or changed
+        String(tree[path]).split('\n').forEach(function (text, n) {
+          SECRET_FORMATS.forEach(function (format) {
+            if (format.re.test(text)) found.push({ name: format.name, sha: sha, path: path, line: n + 1 });
+          });
+        });
+      });
+    });
+    return found;
+  };
+
   /** Files over 50 MB in commits the remote does not have yet. */
   Sim.prototype.largeFilesIn = function (tip) {
     var have = {}, found = {}, self = this;
@@ -2061,10 +2128,16 @@
       prs.filter(function (p) { return p.head === branch; })[0];
   };
 
+  /** "owner/name" as GitHub would print it, read from the remote's address. */
+  Sim.prototype.repoSlug = function () {
+    var m = /[:\/]([^:\/]+\/[^\/]+?)(?:\.git)?$/.exec(this.remote ? this.remote.url : '');
+    return m ? m[1] : 'you/project';
+  };
+
   Sim.prototype.gh = function (args) {
     var self = this;
     if (args[0] === 'auth') return 'github.com\n  Logged in to github.com account you (simulated)';
-    if (args[0] === 'repo') return 'you/project\nA practice repository\n';
+    if (args[0] === 'repo') return this.repoSlug() + '\nA practice repository\n';
     if (args[0] !== 'pr') {
       return { out: 'This lab simulates a small part of gh:\n  gh pr create --title "..." [--body "..."] [--draft]\n  gh pr list\n  gh pr view [number]\n  gh pr merge [number] --merge | --squash | --rebase [--delete-branch]', err: !!args[0] };
     }
@@ -2085,11 +2158,11 @@
       if (!title) throw new GitError('In this lab, give the pull request a title:\n  gh pr create --title "Your title"');
       var pr = { number: prs.length + 1, title: title, body: a.flags['--body'] || a.flags['-b'] || '', head: head, base: base, state: 'OPEN', draft: !!a.flags['--draft'] };
       prs.push(pr);
-      return '\nCreating ' + (pr.draft ? 'draft ' : '') + 'pull request for ' + head + ' into ' + base + ' in you/project\n\nhttps://github.com/you/project/pull/' + pr.number;
+      return '\nCreating ' + (pr.draft ? 'draft ' : '') + 'pull request for ' + head + ' into ' + base + ' in ' + this.repoSlug() + '\n\nhttps://github.com/' + this.repoSlug() + '/pull/' + pr.number;
     }
     if (sub === 'list') {
       var open = prs.filter(function (p) { return a.flags['--state'] === 'all' || p.state === 'OPEN'; });
-      if (!open.length) return 'no open pull requests in you/project';
+      if (!open.length) return 'no open pull requests in ' + this.repoSlug();
       return open.map(function (p) { return '#' + p.number + '  ' + p.title + '  ' + p.head + '  ' + (p.draft ? 'DRAFT' : p.state); }).join('\n');
     }
     if (sub === 'view' || sub === 'status') {
@@ -2098,7 +2171,7 @@
       var mergeable = v.state === 'OPEN' ? (this.prMergeResult(v).conflicts.length ? 'CONFLICTING' : 'MERGEABLE') : '-';
       return v.title + ' #' + v.number + '\n' + (v.draft ? 'Draft' : v.state === 'OPEN' ? 'Open' : v.state === 'MERGED' ? 'Merged' : 'Closed') +
         ' - you wants to merge ' + v.head + ' into ' + v.base + '\nmergeable: ' + mergeable + (v.body ? '\n\n  ' + v.body : '') +
-        '\n\nView this pull request on GitHub: https://github.com/you/project/pull/' + v.number;
+        '\n\nView this pull request on GitHub: https://github.com/' + this.repoSlug() + '/pull/' + v.number;
     }
     if (sub === 'ready') {
       var r = this.findPr(a.pos[0]);
@@ -2382,6 +2455,7 @@
         case 'parents': { var s = sim.tryResolve(v.ref || 'HEAD'); return !!s && sim.commits[s].parents.length === v.count; }
         case 'stash': return sim.stashes.length === v;
         case 'tagExists': return asList(v).every(function (t) { return !!sim.tags[t]; });
+        case 'tagAnnotated': return asList(v).every(function (t) { return !!sim.tags[t] && !!sim.tags[t].annotated; });
         case 'linear': { var tip = sim.tryResolve(v); return !!tip && Object.keys(sim.ancestors(tip)).every(function (c) { return sim.commits[c].parents.length < 2; }); }
         case 'reachable': {
           var from = sim.tryResolve(v.ref || 'HEAD'), rx = new RegExp(v.message);

@@ -910,6 +910,287 @@
     "outro": "Rewrite freely while a branch is yours alone. Once someone else builds on it, its history is a shared record, and you correct it by adding commits."
   },
   {
+    "id": "lab-incident-leaked-secret",
+    "track": "expert",
+    "kind": "incident",
+    "lesson": "expert-incident-response",
+    "title": "Incident: an API key was pushed",
+    "minutes": 10,
+    "intro": "Ten minutes ago you pushed three commits to a shared repository. One of them added `.env`, and `.env` holds the live API key for your experiment tracker. GitHub has every commit. Work the incident in the order that limits harm, which is not the order instinct suggests.",
+    "setup": [
+      "git init",
+      "echo \"print('train')\" > train.py",
+      "git add .",
+      "git commit -m \"Add training script\"",
+      "echo \"TRACKER_API_KEY=trk_EXAMPLE_not_a_real_key_0000\" > .env",
+      "echo \"key = os.environ['TRACKER_API_KEY']\" > tracker.py",
+      "git add .",
+      "git commit -m \"Send metrics to the experiment tracker\"",
+      "echo \"run 1: loss 0.42\" > notes.md",
+      "git add .",
+      "git commit -m \"Add run notes\"",
+      "!origin"
+    ],
+    "steps": [
+      {
+        "goal": "Choose your first move",
+        "say": "The key is on GitHub and it still works. You have a few minutes before anything else interrupts you. What do you do first?",
+        "decide": [
+          {"text": "Revoke the key on the tracker's website and issue a new one", "verdict": "best", "feedback": "Right. Until the old value stops working, everything else is tidying. Assume it was copied the moment it was pushed: public repositories are scraped continuously, and a private one is readable by every collaborator and every integration with access."},
+          {"text": "Delete `.env` in a new commit and push", "verdict": "bad", "feedback": "The newest snapshot would be clean, and the key would still sit in the earlier commit, one click away in the history. Meanwhile it keeps working. Removing the file is cleanup, and cleanup comes after revocation."},
+          {"text": "Rewrite history to remove the commit, then force-push", "verdict": "bad", "feedback": "This is the instinct, and it spends your first minutes on the step that protects nobody. A force push changes what the branch points at. It does not recall clones, forks, caches or anything a scanner has already copied. Revoke first."},
+          {"text": "Make the repository private", "verdict": "ok", "feedback": "Worth doing if the repository is public and it takes ten seconds, because it stops new readers. It does not undo copies already made, and the key still works. It never replaces revoking."}
+        ],
+        "after": "From here the lab treats the old key as revoked and your new key as stored outside the repository. In a real incident you would next read the tracker's usage log, from the time of the push until the revocation, for activity that was not yours."
+      },
+      {
+        "goal": "Find where the key lives",
+        "say": "You need two facts for the cleanup and for the record: which commits changed the file, and what else is in it. `git log -- <path>` lists only the commits that touched that path.",
+        "suggest": ["cat .env", "git log --oneline -- .env"],
+        "check": {"ran": "^git log .*-- \\.env"},
+        "after": "One commit added the file, and every snapshot since has carried it. Note that commit's id and the time you pushed it. With the time of revocation, that is the exposure window your record needs."
+      },
+      {
+        "goal": "Stop tracking the file and ignore it",
+        "say": "`git rm --cached` takes the file out of the next snapshot and leaves it on your disk. The ignore rule keeps Git from offering it again.",
+        "suggest": ["git rm --cached .env", "echo \".env\" >> .gitignore", "git add .gitignore", "git commit -m \"Stop tracking .env and ignore it\""],
+        "check": {"ignored": [".env"], "fileExists": ".env", "clean": true, "minCommits": {"main": 4}},
+        "hint": "The step is done when `.env` is still on disk, Git ignores it, and the change is committed.",
+        "after": "Your working copy still has `.env`, so your code keeps running, and Git no longer sees the file. The new key goes there. For automation, store it as an Actions secret, not in a file."
+      },
+      {
+        "goal": "Publish the fix",
+        "say": "Push the commit, so nobody pulls a tree that still tracks the file.",
+        "suggest": ["git push"],
+        "check": {"sameCommit": ["main", "server/main"]},
+        "after": "The newest snapshot on GitHub is clean. The older commits are not: anyone can open the commit that added `.env` and read the old value. That is why revoking came first."
+      },
+      {
+        "goal": "Decide what to do about history",
+        "say": "The old key is dead. Its text is still in a pushed commit, along with anything else that was in the file. Three teammates have clones. What do you do about the history?",
+        "decide": [
+          {"text": "Agree a time with the team, purge the file with `git filter-repo` in a fresh clone, force-push once, and have everyone clone again", "verdict": "best", "feedback": "This is the thorough answer, and the order matters: coordinate, rewrite once, then replace every clone so the old commits are not pushed back. It takes the value out of searches and blame views, and it removes whatever else sat in the file. It still cannot reach forks or copies already taken, which is why it follows revocation and never replaces it. The lesson has the commands."},
+          {"text": "Leave history alone, and write down why", "verdict": "ok", "feedback": "Defensible when the secret is revoked and the file held nothing else of value: a rewrite costs every collaborator a fresh clone and breaks links to old commits. Record the decision and who made it. If secret scanning raised an alert, it stays open until you close it as revoked, and a contract or policy may require the purge anyway."},
+          {"text": "Amend the latest commit so the file was never added", "verdict": "bad", "feedback": "Amend rebuilds only the newest commit. The file was added in an earlier one, and that commit is untouched. You would also be rewriting a pushed commit and gaining nothing."},
+          {"text": "Delete the repository and push a fresh copy", "verdict": "bad", "feedback": "This throws away issues, pull requests and settings, and the old history survives in every clone and fork anyway. It costs more than a targeted rewrite and removes less."}
+        ]
+      },
+      {
+        "goal": "Turn on the guard, then test it",
+        "say": "Push protection is a repository setting: GitHub refuses a push that carries a token in a format it recognizes. The lab has switched it on for you. Make the same mistake on purpose: put a second fake key in a file named `tracker.cfg`, commit it, push, and read what comes back.",
+        "suggest": ["echo \"TRACKER_API_KEY=trk_EXAMPLE_second_fake_key_1111\" > tracker.cfg", "git add tracker.cfg", "git commit -m \"Add tracker settings\"", "git push"],
+        "check": {"ran": "^git push", "differentCommit": ["main", "server/main"], "historyHasFile": {"ref": "main", "path": "tracker.cfg"}},
+        "before": ["!pushprotection"],
+        "hint": "Commit a file that contains a key in the tracker's format, then push. The push is expected to be refused.",
+        "after": "Refused with GH013, and the message names the commit, the file and the line. Nothing reached GitHub, so this key does not need revoking. Push protection knows the token formats of many providers and it does not know every secret, so the ignore rule still earns its place."
+      },
+      {
+        "goal": "Clear the blocked commit",
+        "say": "A blocked push means the secret never left your machine. The commit is still yours alone, so take it back. `--hard` also deletes the file from your folder, which is what you want for a file that held nothing but a key. Do not follow the link that lets the secret through.",
+        "suggest": ["git reset --hard HEAD~1", "git status", "git push"],
+        "check": {"not": {"historyHasFile": {"ref": "main", "path": "tracker.cfg"}}, "sameCommit": ["main", "server/main"], "clean": true, "ran": "^git push"},
+        "hint": "Remove the commit that holds the key from your branch, then push again to confirm nothing is waiting.",
+        "after": "The commit is off your branch and the push has nothing to send. Compare the two halves of this incident. The first key reached GitHub and had to be revoked. The second was stopped at the door and only had to be deleted."
+      },
+      {
+        "goal": "Tell the team",
+        "say": "The key is revoked, the fix is pushed and the guard is on. The people who share this repository have not heard any of it yet. Which message do you send?",
+        "decide": [
+          {"text": "\"At 14:10 I pushed `.env`, containing the tracker API key, to `main`. I revoked that key at 14:22 and issued a new one. The tracker's usage log shows no calls I cannot account for. `.env` is now ignored and push protection is on. The old value is still in the commit history. I propose purging it on Thursday at 10:00, after which everyone needs a fresh clone. Please do not push from an old clone after that time.\"", "verdict": "best", "feedback": "Prompt, factual and complete: what was exposed and for how long, what you did, what you checked, and what each person must do and by when. It would read the same whoever had made the mistake, which is the point of blameless writing. Keep a dated copy. If the key could reach personal or customer data, your security lead or counsel may have notification duties with deadlines, and this record is what they will ask for."},
+          {"text": "\"Heads up: I rotated the tracker key. Update your local `.env` when you get a chance.\"", "verdict": "ok", "feedback": "True, and it gets people working again. It leaves out that the old value is in pushed history, how long it was exposed and what was checked, so nobody can judge the risk or prepare for a history rewrite. Send the full account while the details are fresh."},
+          {"text": "Nothing. It is fixed, and raising it will only cause alarm", "verdict": "bad", "feedback": "Teammates hold clones with the old commits and could push them back, and anyone using the old key now has a broken setup and no explanation. Silence also leaves no record of the exposure window, which is the first thing a security lead or an auditor asks for. People forgive a leak sooner than they forgive hearing about it late."},
+          {"text": "\"Someone committed a secret again. Please be more careful, everyone.\"", "verdict": "bad", "feedback": "This assigns blame, gives no facts and changes nothing in the system. What prevents a repeat is a guardrail: an ignore rule and push protection. A reminder to be careful protects nobody the next time a deadline is close."}
+        ]
+      }
+    ],
+    "outro": "Revoke, assess, clean up, tell people, close the gap. The order is the lesson: the step that feels most urgent, erasing the commit, is the one that protects nobody on its own."
+  },
+  {
+    "id": "lab-incident-force-push",
+    "track": "expert",
+    "kind": "incident",
+    "lesson": "expert-incident-response",
+    "title": "Incident: a force push erased a teammate's commit",
+    "minutes": 9,
+    "intro": "Yesterday you pushed a debugging commit to `main`, and you want it gone. You are about to drop your last commit and force-push, the way you would on a branch of your own. What you have not taken in is that this morning's pull put Sam's commit on top of yours. Make the mistake, then repair it without making it worse.",
+    "setup": [
+      "git init",
+      "printf \"def train():\\n    return 0.91\\n\" > train.py",
+      "git add .",
+      "git commit -m \"Add training loop\"",
+      "printf \"def train():\\n    print('DEBUG batch shapes')\\n    return 0.91\\n\" > train.py",
+      "git commit -am \"Debug batch shapes\"",
+      "!origin",
+      "!teammate msg=\"Add evaluation metrics\" file=eval.py text=\"def evaluate():\\n    return 'accuracy, f1'\"",
+      "git pull"
+    ],
+    "steps": [
+      {
+        "goal": "Make the mistake",
+        "say": "You believe the newest commit on `main` is your debugging change. Drop it and overwrite GitHub's copy, as you have done before on your own branches.",
+        "suggest": ["git reset --hard HEAD~1", "git push --force"],
+        "check": {"fileMissing": "eval.py", "sameCommit": ["main", "server/main"], "not": {"reachable": {"ref": "main", "message": "^Add evaluation metrics"}}},
+        "after": "Nothing warned you. The output says `forced update`, and Sam's commit `Add evaluation metrics` is gone from GitHub. The debugging commit you meant to remove is still there. The newest commit on the branch was not yours."
+      },
+      {
+        "goal": "Stop, and find the commit",
+        "say": "Sam writes: the evaluation commit has vanished from `main`. Do not force again, and do not delete this clone. Your reflog recorded every position `HEAD` has held, including the pull that brought Sam's commit here.",
+        "suggest": ["git status", "git reflog"],
+        "check": {"ran": "^git reflog"},
+        "after": "`HEAD@{1}` is the line that says `Fast-forward`: the moment this clone received Sam's commit. Its id starts the line. The commit still exists here with no branch pointing at it, which is why the graph draws it dashed."
+      },
+      {
+        "goal": "Give it a name, then compare",
+        "say": "A branch at the lost commit costs nothing and keeps it safe. Create one before anything else, then ask what `rescue` has that `main` lacks.",
+        "suggest": ["git branch rescue HEAD@{1}", "git log --oneline main..rescue"],
+        "check": {"branchExists": "rescue", "reachable": {"ref": "rescue", "message": "^Add evaluation metrics"}, "ran": "^git (log|diff) .*rescue"},
+        "hint": "Create a branch named `rescue` at the commit the reflog shows, then list the commits on it that `main` does not have.",
+        "after": "One commit: Sam's. Everything else on `main` is intact, so the repair is a fast-forward, with nothing to merge and nothing to rewrite."
+      },
+      {
+        "goal": "Choose how to put it back",
+        "say": "Sam's commit is safe on `rescue`. GitHub's `main` is missing it. How do you restore the shared branch?",
+        "decide": [
+          {"text": "Fast-forward `main` to `rescue` and push normally", "verdict": "best", "feedback": "Right. GitHub's `main` is an ancestor of `rescue`, so this is an ordinary push that adds a commit. No force is involved, which means it cannot discard anything a teammate pushed in the last few minutes. If the push were rejected, that would be useful news: someone else has pushed, and you would fetch and look before going further."},
+          {"text": "Reset `main` to the lost commit and force-push again", "verdict": "bad", "feedback": "It would produce the same commits today, and it is the habit that caused the incident. A second force overwrites whatever is on GitHub now, including anything pushed since the first one. Answer a force push with a plain push whenever the history allows it."},
+          {"text": "Ask Sam to push the commit again from their own clone", "verdict": "ok", "feedback": "A fair fallback. Another clone is one rung of the recovery ladder, and the only rung when the lost commit never reached your machine. Here you already hold the commit, so waiting for Sam only lengthens the time `main` is wrong."},
+          {"text": "Delete this clone and clone again for a clean start", "verdict": "bad", "feedback": "A fresh clone would contain exactly what GitHub has now, without Sam's commit. Your reflog, the record that made this recovery possible, would be deleted with the old folder. Keep a damaged clone until the work is safe somewhere else."}
+        ]
+      },
+      {
+        "goal": "Restore and publish, without force",
+        "say": "Move `main` forward to the rescued commit, then push the ordinary way.",
+        "suggest": ["git merge rescue", "git push"],
+        "check": {"sameCommit": ["main", "server/main"], "fileExists": "eval.py", "reachable": {"ref": "main", "message": "^Add evaluation metrics"}},
+        "after": "`Fast-forward`, then a normal push. GitHub's `main` has Sam's commit again under the same id as before, so every clone agrees with it after an ordinary `git pull`, and nobody has to repair anything."
+      },
+      {
+        "goal": "Remove your commit the safe way",
+        "say": "You still want the debugging change gone. On a branch other people use, undo with a new commit. `git revert` writes the opposite change and leaves the history intact. `HEAD~1` is your `Debug batch shapes` commit.",
+        "suggest": ["git revert HEAD~1", "git push"],
+        "check": {"headMessage": "^Revert \"Debug batch shapes\"", "sameCommit": ["main", "server/main"], "fileLacks": {"path": "train.py", "text": "DEBUG"}, "fileExists": "eval.py"},
+        "after": "The history now shows what happened and when, and nobody's clone had to be repaired. The `rescue` branch has done its job. Delete it with `git branch -d rescue` whenever you like."
+      },
+      {
+        "goal": "Name what would have prevented it",
+        "say": "The repair is done. Before you write to the team, decide what changes so this cannot happen again. Which is the strongest fix?",
+        "decide": [
+          {"text": "Add a rule on `main` that blocks force pushes, and require changes to arrive through pull requests", "verdict": "best", "feedback": "A setting beats a promise. With force pushes blocked on the shared branch, the command you ran fails with an error and nothing is lost. Branch protection rules and rulesets both offer it. Requiring pull requests also means a debugging commit is caught in review, before there is anything to remove."},
+          {"text": "Always use `--force-with-lease` in place of `--force`", "verdict": "ok", "feedback": "A good habit for your own branches: the lease refuses to overwrite commits you have not fetched. It would not have saved you here. You had already pulled Sam's commit, so the lease would have seen nothing new and let the push through. Use it, and do not rely on it for a shared branch."},
+          {"text": "Before any force push, list what it will discard with `git log --oneline HEAD..origin/main`", "verdict": "ok", "feedback": "This habit would have caught it: the command shows the commits GitHub has that your branch is about to drop, and Sam's would have been on the list. It depends on remembering under pressure, which is when people forget. Keep the habit and add the rule."},
+          {"text": "Ask everyone to be more careful with `git reset`", "verdict": "bad", "feedback": "Care is what failed, on an ordinary day, by someone who knew the commands. A reminder changes nothing about what the repository allows. Look for the change to the system."}
+        ]
+      },
+      {
+        "goal": "Tell the team",
+        "say": "Sam knows something went wrong. The others do not yet. Which message do you post in the team channel?",
+        "decide": [
+          {"text": "\"At 10:40 I force-pushed `main` and removed Sam's commit `Add evaluation metrics` from GitHub for about fifteen minutes. I restored it from my reflog with a normal push, so it has the same id as before. If you pulled or fetched in that window, run `git pull` and check that `eval.py` is present. Nothing else was lost. My debugging commit is now undone with a revert, and I have turned on the rule that blocks force pushes to `main`.\"", "verdict": "best", "feedback": "It says what happened, for how long, how it was repaired, what each person should check and what has changed. Because the commit came back with the same id, nobody needs a fresh clone, and saying so saves people from guessing. It is written about events and not about fault, which is what makes the next person willing to report their own mistake quickly."},
+          {"text": "A direct message to Sam: \"Sorry, I restored your commit. All good now.\"", "verdict": "ok", "feedback": "Sam needed to hear it first, and the apology is right. Anyone else who fetched during those minutes has a clone that briefly disagreed with GitHub, and they deserve the one line that tells them what to check. Post the short account to everyone."},
+          {"text": "Nothing. The history looks the same as before, so nobody needs to know", "verdict": "bad", "feedback": "The branch does look the same, and that is why an unexplained gap in someone's fetch output will be confusing later. The rule change affects everyone too: the next person who tries to force-push will meet an error and should know why it is there."},
+          {"text": "\"Reminder: check `git log` before you reset. We lost a commit today because of this.\"", "verdict": "bad", "feedback": "It hides who needs to do what and turns an incident into a lecture. Nobody learns whether their clone is affected or what was changed to prevent a repeat. State the facts and the fix."}
+        ]
+      }
+    ],
+    "outro": "Stop, find the commit, name it, compare, then restore with the gentlest command that works. The reflog on your own machine was the backup, and a rule on the branch is what makes the backup unnecessary next time."
+  },
+  {
+    "id": "lab-incident-broken-main",
+    "track": "expert",
+    "kind": "incident",
+    "lesson": "expert-incident-response",
+    "title": "Incident: a merge broke main",
+    "minutes": 9,
+    "intro": "An hour ago Priya's branch `fast-loader` was merged into `main`. Since then every training run on `main` has died with an out-of-memory error. Sam has already pulled the merge and pushed a commit on top of it. People are blocked, Priya is offline, and `main` has to work again before anyone debugs the feature.",
+    "setup": [
+      "git init",
+      "printf \"model: resnet18\\nlr: 0.001\\nbatch_size: 64\\n\" > config.yaml",
+      "echo \"print('train')\" > train.py",
+      "git add .",
+      "git commit -m \"Add training script and config\"",
+      "git switch -c fast-loader",
+      "git config user.name \"Priya Nair\"",
+      "git config user.email \"priya@example.com\"",
+      "echo \"def load(): return 'memory-mapped batches'\" > loader.py",
+      "git add .",
+      "git commit -m \"Add memory-mapped data loader\"",
+      "printf \"model: resnet18\\nlr: 0.001\\nbatch_size: 4096\\n\" > config.yaml",
+      "git commit -am \"Raise batch size for the new loader\"",
+      "git config user.name \"You\"",
+      "git config user.email \"you@example.com\"",
+      "git switch main",
+      "echo \"# Vision project\" > README.md",
+      "git add .",
+      "git commit -m \"Add README\"",
+      "git merge fast-loader",
+      "!origin",
+      "!teammate msg=\"Document the data folder\" file=README.md text=\"# Vision project\\n\\nData lives in data/ and is not committed.\"",
+      "git pull"
+    ],
+    "steps": [
+      {
+        "goal": "See what the merge brought in",
+        "say": "Find the merge, then look at what it changed on `main`. For a merge commit, `git show` compares it with its first parent: the `main` it was merged into.",
+        "suggest": ["git log --oneline --merges", "git show HEAD~1"],
+        "check": {"ran": "^git show"},
+        "after": "The merge added `loader.py` and changed one line of `config.yaml`: `batch_size` went from 64 to 4096. That line is the likely cause. Sam's commit sits on top of the merge, which is why the merge is `HEAD~1`."
+      },
+      {
+        "goal": "Choose how to undo it",
+        "say": "`main` is shared, the merge is pushed, and Sam has built on it. How do you get `main` working again?",
+        "decide": [
+          {"text": "Revert the merge with a new commit and push", "verdict": "best", "feedback": "Right. A revert adds a commit that undoes what the merge brought in. Nothing already pushed is rewritten, Sam's commit stays where it is, and every clone catches up with a plain `git pull`. `main` works again in minutes, and the feature can be debugged on its branch without an audience."},
+          {"text": "Reset `main` to the commit before the merge and force-push", "verdict": "bad", "feedback": "This rewrites a branch other people have pulled. It would delete Sam's commit from GitHub along with the merge, and every clone that fetched the old `main` would disagree with the new one. On a shared branch you undo by adding, not by erasing."},
+          {"text": "Change the batch size directly on `main` and push", "verdict": "ok", "feedback": "Fixing forward is reasonable when the cause is certain and the fix is one line. Here you have a strong suspicion and no test run, people are blocked, and a wrong guess leaves `main` broken for longer. Revert first to get back to a known good state, then fix with time to verify."},
+          {"text": "Tell everyone to stay off `main` until Priya is back online", "verdict": "bad", "feedback": "Waiting loses nothing and repairs nothing. A revert is safe to make without the author: it removes the change cleanly and can itself be reverted. The person who wrote the code is needed for the fix, not for the rollback."}
+        ]
+      },
+      {
+        "goal": "Revert the merge",
+        "say": "A merge has two parents, so Git needs to know which side to keep. `-m 1` means: keep parent 1, the `main` that was merged into, and undo what came from the other side.",
+        "suggest": ["git revert -m 1 HEAD~1"],
+        "check": {"headMessage": "^Revert \"Merge branch 'fast-loader'\"", "fileMissing": "loader.py", "fileContains": {"path": "config.yaml", "text": "batch_size: 64"}, "parents": {"ref": "HEAD", "count": 1}},
+        "hint": "Use `git revert` on the merge commit, and tell it which parent is the mainline with `-m 1`.",
+        "after": "One new commit. `loader.py` is gone from the working tree and `batch_size` is 64 again, while Sam's README change is untouched. The merge commit is still in the history, followed by the commit that cancels it."
+      },
+      {
+        "goal": "Check, then publish",
+        "say": "Confirm the config is back and that Sam's work survived, then push. It is an ordinary push, because all you did was add a commit.",
+        "suggest": ["cat config.yaml", "git log --oneline -4", "git push"],
+        "check": {"sameCommit": ["main", "server/main"], "headMessage": "^Revert"},
+        "after": "`main` on GitHub works again. Teammates run `git pull` and carry on. Where `main` is protected, the same revert goes through a pull request, and GitHub's Revert button on the merged pull request prepares it for you."
+      },
+      {
+        "goal": "Try to merge the branch again",
+        "say": "Priya will fix the batch size on `fast-loader` and want it merged again. See what Git thinks of that branch right now.",
+        "suggest": ["git merge fast-loader"],
+        "check": {"ran": "^git merge fast-loader"},
+        "after": "`Already up to date`, although `loader.py` is not in your files. To Git, every commit on `fast-loader` is already part of `main`'s history, because the merge commit is still there. The revert removed the changes. It did not remove the record of having merged them."
+      },
+      {
+        "goal": "Plan the way back",
+        "say": "Priya adds one commit to `fast-loader` that sets the batch size to 256, and opens a new pull request. What has to happen for the whole feature to return to `main`?",
+        "decide": [
+          {"text": "Revert the revert commit first, then merge the branch with the fix", "verdict": "best", "feedback": "Right. Reverting the revert brings back everything the original merge contained, and merging the branch afterward adds only what is new: the one-line fix. Do both in one pull request, so `main` never holds the broken state again."},
+          {"text": "Merge the new pull request. The branch has the loader and the fix", "verdict": "bad", "feedback": "The merge would bring only the one new commit. Git still counts the older commits as merged, so `loader.py` stays reverted and the fix lands on a config for a loader that is not there. A pull request whose diff shows a single line is the warning sign."},
+          {"text": "Have Priya rebuild the work as fresh commits on a new branch from `main`", "verdict": "ok", "feedback": "This works, because new commits are not part of the old merge and arrive in full. It costs a rebuilt branch and loses the link to the original review. Reverting the revert reaches the same result with one command."},
+          {"text": "Remove the revert commit from `main` with a reset and force-push", "verdict": "bad", "feedback": "That returns `main` to the broken state and rewrites a shared branch to do it. The revert is history now, the same as the merge it cancels. Build on top of it."}
+        ]
+      },
+      {
+        "goal": "Tell the team",
+        "say": "`main` works again. Priya will read the channel in the morning. Which message do you post?",
+        "decide": [
+          {"text": "\"`main` was failing with out-of-memory errors after the `fast-loader` merge at 15:05. At 16:10 I reverted that merge. Nothing was rewritten, so run `git pull` and you are current. Likely cause: `batch_size` went from 64 to 4096 in `config.yaml`. Priya, your branch is intact. When the fix is ready, the pull request needs to revert my revert before it merges, or only the new commit will arrive. Happy to pair on that.\"", "verdict": "best", "feedback": "Everyone learns the state of `main`, what to run and what caused it, described as a change and not as a person. Priya gets the one fact that would otherwise cost an hour of confusion: the revert has to be reverted. The two times in the message also give the review afterward its timeline."},
+          {"text": "\"Reverted the `fast-loader` merge. `main` is green again.\"", "verdict": "ok", "feedback": "True and fast, which matters while people are blocked. It leaves Priya to find out alone why merging the fixed branch brings one line and not the feature. Add the cause and the way back while you still remember them."},
+          {"text": "\"Priya's merge broke `main` and cost the team an afternoon. Please test before merging.\"", "verdict": "bad", "feedback": "The merge passed whatever checks exist, so the gap is in the checks and not in Priya. A message like this teaches people to merge less and to report later. Describe the change, and what will catch it next time, such as a memory test in CI."},
+          {"text": "Nothing until Priya is back and can explain it in person", "verdict": "bad", "feedback": "The team is deciding right now whether `main` is safe to pull, and three people may be debugging the same failure separately. The facts you have are enough to post. Priya can add the cause in the morning."}
+        ]
+      }
+    ],
+    "outro": "On a shared branch, undo by adding a commit. The revert bought back a working `main` in minutes and cost nobody a repaired clone. Its one surprise is the way back: a reverted merge stays merged in Git's eyes until the revert itself is reverted."
+  },
+  {
     "id": "lab-playground",
     "track": "basics",
     "title": "Free play",
