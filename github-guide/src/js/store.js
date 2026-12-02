@@ -19,7 +19,7 @@
   var DEFAULT_PREFS = {
     theme: 'auto', contrast: 'normal', size: 'm', font: 'default', spacing: 'normal', motion: 'auto',
     lens: 'rotate', tool: 'auto', mode: 'auto', pace: 'scroll', stepTip: false,
-    rate: 1, focus: 'off', allLenses: false, pv: 2
+    rate: 1, focus: 'off', allLenses: false, terms: 'on', pv: 2
   };
 
   /**

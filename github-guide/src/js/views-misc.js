@@ -46,7 +46,12 @@
       field('Text size', null, [{ id: 's', label: 'Small' }, { id: 'm', label: 'Medium' }, { id: 'l', label: 'Large' }, { id: 'xl', label: 'Extra large' }], p.size, set('size')),
       field('Spacing', 'Roomy widens the gaps between lines, letters, words and paragraphs.', [{ id: 'normal', label: 'Standard' }, { id: 'relaxed', label: 'Roomy' }], p.spacing, set('spacing')),
       field('Typeface', 'The legible faces load from Google Fonts. System uses fonts already on your device and makes no outside request.', [{ id: 'default', label: 'Legible' }, { id: 'system', label: 'System' }], p.font, set('font')),
-      field('Motion', null, [{ id: 'auto', label: 'Match device' }, { id: 'reduce', label: 'Reduced' }], p.motion, set('motion'))
+      field('Motion', null, [{ id: 'auto', label: 'Match device' }, { id: 'reduce', label: 'Reduced' }], p.motion, set('motion')),
+      field('Term help', 'In a lesson, words from the glossary get a dotted underline. Tap one to read what it means without leaving your place. Turn this off for plain text, which also reads more smoothly with a screen reader.',
+        [{ id: 'on', label: 'On' }, { id: 'off', label: 'Off' }], p.terms === 'off' ? 'off' : 'on', function (value) {
+          GG.store.setPref('terms', value);
+          if (GG.terms && GG.terms.refresh) GG.terms.refresh();
+        })
     ];
     if (GG.speech.available()) {
       body.push(field('Read-aloud speed', 'Used by the Listen button in each lesson.',

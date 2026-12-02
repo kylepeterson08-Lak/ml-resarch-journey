@@ -1,1 +1,57 @@
 /* terms.css: tappable glossary terms and the definition that opens. */
+
+/*
+ * A term is a real button dressed as the text around it. The dotted
+ * underline is the whole signal: no colour, no weight, nothing that moves
+ * the line when a term is merely present.
+ *
+ * The selector says button.term, never plain .term: the practice lab's
+ * terminal is a section with that class.
+ */
+button.term {
+  display: inline; grid-area: auto; margin: 0; padding: 0; border: 0; border-radius: 3px; background: none; overflow: visible;
+  font: inherit; color: inherit; letter-spacing: inherit; word-spacing: inherit; text-align: inherit; text-transform: inherit;
+  line-height: inherit; white-space: normal; vertical-align: baseline;
+  text-decoration: underline dotted; text-decoration-thickness: 0.09em; text-underline-offset: 0.22em;
+  cursor: help;
+  /* still part of the sentence when someone selects and copies it */
+  -webkit-user-select: text; user-select: text;
+  -webkit-tap-highlight-color: transparent;
+}
+button.term[aria-expanded="true"] { background: var(--well); text-decoration-style: solid; }
+@media (hover: hover) {
+  button.term:hover { background: var(--well); text-decoration-style: solid; }
+}
+button.term:focus-visible { outline-offset: 1px; }
+
+/*
+ * The definition comes straight after its term in the page, so a screen
+ * reader meets it next. On screen it is laid over the lines below the
+ * term, across the width of the lesson's column: nothing in the lesson
+ * moves when it opens or closes, and it cannot leave the column.
+ * terms.js sets top, left and width. It is a span because it lives
+ * inside a sentence.
+ */
+.term-host { position: relative; }
+.term-card {
+  position: absolute; left: 0; z-index: 4; display: block; box-sizing: border-box;
+  width: 100%; max-width: 34rem; margin: 0; padding: 0.7rem 0.85rem 0.75rem;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--rule-strong); border-left: 5px solid var(--ink-2); border-radius: var(--radius-s);
+  box-shadow: var(--shadow);
+  font-family: var(--font-body); font-size: var(--t-s); font-weight: 400; font-style: normal; line-height: 1.5;
+  letter-spacing: normal; word-spacing: normal; text-transform: none; text-align: left; text-decoration: none; white-space: normal;
+  overflow-wrap: anywhere; cursor: auto;
+}
+.term-card > span { display: block; }
+.term-card > .term-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.term-head strong { font-family: var(--font-display); font-weight: 600; font-size: var(--t-base); }
+.term-close { flex: none; min-width: 2.25rem; min-height: 2.25rem; padding: 0; margin: -0.35rem -0.45rem -0.2rem 0; }
+.term-def { margin-top: 0.15rem; }
+.term-card > .term-more { display: flex; flex-wrap: wrap; gap: 0.15rem 1.1rem; margin-top: 0.5rem; font-size: var(--t-xs); color: var(--ink-2); }
+.term-more a { padding: 0.2rem 0; }
+
+@media print {
+  button.term { text-decoration: none; }
+  .term-card { display: none; }
+}
