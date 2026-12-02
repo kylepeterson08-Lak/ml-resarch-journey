@@ -380,6 +380,16 @@
 
     // The reading mode: a fixed choice, or decided from what the guide knows about you.
     var opened = GG.app.modeFor(lesson), mode = opened.mode, adaptive = prefs.mode === 'auto';
+    // Arriving from today's session can ask for a mode: the quiz item opens the lesson in Test.
+    var hinted = GG.todayHint && GG.todayHint.id === id && Date.now() - GG.todayHint.t < 600000 ? GG.todayHint : null;
+    if (hinted) {
+      GG.todayHint = null;
+      if (hinted.mode) { mode = hinted.mode; opened = { mode: mode, why: 'today' }; }
+    }
+    var planned = (function () {
+      var plan = GG.store.today();
+      return !!plan && plan.day === GG.today() && (plan.items || []).some(function (item) { return item.id === id; });
+    })();
     GG.store.markSeen(id);
 
     var root = h('article.lesson.page.t-' + track.id, { 'data-mode': mode, 'data-pace': prefs.pace === 'step' ? 'step' : 'scroll' });
@@ -388,7 +398,8 @@
     function modeHint(m) { return MODES.filter(function (x) { return x.id === m; })[0].hint; }
     hint.textContent = opened.why === 'done' ? 'Opened in Skim because you have finished this lesson. Choose Learn for the full text.'
       : opened.why === 'below' ? 'Opened in Skim because your placement check put you past this track. Choose Learn for the full text.'
-        : modeHint(mode);
+        : opened.why === 'today' ? 'Opened in ' + MODES.filter(function (x) { return x.id === mode; })[0].label + ' for today’s session. ' + modeHint(mode)
+          : modeHint(mode);
     function setMode(m) {
       mode = m;
       root.setAttribute('data-mode', m);
@@ -532,7 +543,7 @@
 
     root.appendChild(stepper.el);
     root.appendChild(h('footer.lesson-nav.stack', null,
-      h('div', null, doneBtn),
+      h('div.row', null, doneBtn, planned ? h('a.btn', { href: '#today' }, GG.icon('calendar'), 'Back to today’s session') : null),
       h('div.spread', null,
         prev ? h('a.btn', { href: '#' + prev.id }, GG.icon('left'), h('span', null, h('span.xs.muted', { style: 'display:block' }, 'Previous'), prev.title)) : h('span'),
         next ? h('a.btn', { href: '#' + next.id, style: 'text-align:right' }, h('span', null, h('span.xs.muted', { style: 'display:block' }, 'Next'), next.title), GG.icon('right')) : h('span'))));
