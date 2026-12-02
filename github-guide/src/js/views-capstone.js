@@ -94,6 +94,15 @@
       confirmBox.appendChild(h('button.btn.sm', { type: 'button', onclick: askStartOver }, GG.icon('refresh'), 'Start over'));
     }
 
+    // On a phone the workbench is a long way below the chapter list. One button takes you to it.
+    var goBtn = h('button.btn.primary', { type: 'button', onclick: function () {
+      var step = bench.el.querySelector('.lab-step'), heading = step && step.querySelector('h2');
+      if (!step) return;
+      step.scrollIntoView({ block: 'start' });
+      window.scrollBy(0, -80);   // clear the bar at the top of the page
+      if (heading) { heading.setAttribute('tabindex', '-1'); heading.focus({ preventScroll: true }); }
+    } }, GG.icon('right'), at > 0 ? 'Continue the project' : 'Begin the project');
+
     paintChapters();
     paintConfirm();
     if (outdated) setTimeout(function () { GG.toast('The project was updated since your last visit, so it starts from the beginning.'); }, 300);
@@ -105,7 +114,7 @@
         h('p.lede', null, GG.inline(cap.intro)),
         h('nav.stack', { 'aria-label': 'Chapters' }, chapterList),
         h('p.xs.muted', null, 'The project\u2019s repository is saved on this device after every step, so you can stop anywhere and come back. \u201cStart here\u201d sets the repository up as the earlier chapters would have left it.'),
-        confirmBox),
+        h('div.row', null, goBtn, confirmBox)),
       bench.el);
   };
 })();

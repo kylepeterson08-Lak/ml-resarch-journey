@@ -267,7 +267,7 @@ ul.told-list { list-style: none; padding-left: 0; }
 .lab-hint { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius-s); padding: 0.45rem 0.6rem; margin: 0; }
 
 /* ---------- Capstone project ---------- */
-.chapters { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.chapters { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); }
 .chapters li { margin: 0; display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.7rem; background: var(--surface); border: 1px solid var(--rule); border-left: 5px solid var(--line, var(--ink-2)); border-radius: var(--radius-s); }
 .chapters li.is-here { border-color: var(--ink); border-left-color: var(--line, var(--ink)); }
 .chapter-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }

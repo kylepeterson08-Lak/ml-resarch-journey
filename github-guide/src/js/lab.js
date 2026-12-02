@@ -847,7 +847,7 @@
       GG.data.tracks.map(function (t) {
         var labs = GG.data.labs.filter(function (l) { return l.track === t.id; });
         return labs.length ? h('optgroup', { label: t.title }, labs.map(function (l) {
-          return h('option', { value: l.id, selected: l.id === lab.id || null }, (l.kind === 'incident' ? 'Incident: ' : '') + l.title);
+          return h('option', { value: l.id, selected: l.id === lab.id || null }, (l.kind === 'incident' && !/^incident/i.test(l.title) ? 'Incident: ' : '') + l.title);
         })) : null;
       }));
 
