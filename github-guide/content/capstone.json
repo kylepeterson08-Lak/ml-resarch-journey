@@ -1,0 +1,265 @@
+{
+  "title": "The noise study: one project, first commit to release",
+  "intro": "You are studying how much label noise a small image classifier can take before its accuracy falls apart. Over four chapters you turn a folder of scripts into a repository, work with a reviewer, let a machine check every change, and publish a version someone else can cite. It is one repository from start to finish, and it is saved as you go, so you can stop after any step and pick it up later.",
+  "setup": [
+    "printf \"# Noise study\\n\\nHow much label noise can a small classifier take?\\n\" > README.md",
+    "echo \"print('train a small CNN and report accuracy')\" > train.py",
+    "printf \"model: small-cnn\\nlr: 0.01\\nnoise: 0.0\\nepochs: 5\\n\" > config.yaml",
+    "!bigfile path=data/digits.npz size=45",
+    "!bigfile path=checkpoints/run1.pt size=120"
+  ],
+  "chapters": [
+    {
+      "id": "capstone-basics",
+      "track": "basics",
+      "title": "Start the record",
+      "minutes": 10,
+      "intro": "The folder holds a training script, a config, a dataset and a checkpoint from an early run. None of it is under version control. By the end of this chapter the project has a history, the large files are kept out of it, and your first experiment is merged.",
+      "steps": [
+        {
+          "goal": "Turn the folder into a repository",
+          "say": "`ls` shows what is in the folder. `git init` creates the hidden `.git` folder where the history will live.",
+          "suggest": ["ls", "git init"],
+          "check": {"ran": "^git init"},
+          "after": "An empty repository. Git is watching the folder now, and tracks nothing until you tell it to."
+        },
+        {
+          "goal": "Keep data and checkpoints out",
+          "say": "`git status` lists everything as untracked, including a 45 MB dataset and a 120 MB checkpoint. Large files, and files a run can produce again, do not belong in history. Name their folders in `.gitignore` now, before the first commit, when it costs nothing.",
+          "suggest": ["git status", "echo \"data/\" > .gitignore", "echo \"checkpoints/\" >> .gitignore"],
+          "check": {"ignored": ["data/digits.npz", "checkpoints/run1.pt"]},
+          "hint": "Create a file named `.gitignore` with two lines: `data/` and `checkpoints/`. A trailing slash means the whole folder.",
+          "after": "Run `git status` again if you like. The two folders are no longer mentioned, and `.gitignore` itself is a new file to commit."
+        },
+        {
+          "goal": "Make the first commit",
+          "say": "`git add .` stages everything Git is willing to track. Read the list in `git status` before you commit: the dataset and the checkpoint should not be on it.",
+          "suggest": ["git add .", "git status", "git commit -m \"Start the noise study\""],
+          "check": {"minCommits": {"main": 1}, "clean": true, "not": {"historyHasFile": {"ref": "main", "path": "data/digits.npz"}}},
+          "after": "The first dot in the graph. It holds four files: the README, the script, the config and the ignore rules."
+        },
+        {
+          "goal": "Record the baseline",
+          "say": "You train once with clean labels, so later runs have something to be compared with. The run reaches 97.2 percent. Record it as 0.972 in a new file, `results.md`, and commit. The commit ties the number to the exact script and config that produced it.",
+          "suggest": ["echo \"noise 0.0: accuracy 0.972\" > results.md", "git add results.md", "git commit -m \"Record the clean-label baseline\""],
+          "check": {"minCommits": {"main": 2}, "clean": true, "fileContains": {"path": "results.md", "text": "0.972"}},
+          "after": "Two commits. The second answers a question you will be asked one day: which code and which settings produced 0.972?"
+        },
+        {
+          "goal": "Start the experiment on a branch",
+          "say": "The experiment changes the config, and it might not work out. A branch lets you try it without disturbing `main`. Call the branch `noise-20`, set the noise level to 0.2, read the difference, then commit.",
+          "suggest": ["git switch -c noise-20", "printf \"model: small-cnn\\nlr: 0.01\\nnoise: 0.2\\nepochs: 5\\n\" > config.yaml", "git diff", "git commit -am \"Set label noise to 20 percent\""],
+          "check": {"branch": "noise-20", "clean": true, "fileContains": {"path": "config.yaml", "text": "noise: 0.2"}, "minCommits": {"noise-20": 3}},
+          "hint": "Create and switch to a branch named `noise-20`, change `noise: 0.0` to `noise: 0.2` in `config.yaml`, and commit the change.",
+          "after": "`noise-20` is one commit ahead. `main` still describes the clean-label setup."
+        },
+        {
+          "goal": "Record the result",
+          "say": "The run finishes at 91.4 percent. Add it to `results.md` as 0.914 and commit on the same branch, so the result and the config that produced it travel together.",
+          "suggest": ["echo \"noise 0.2: accuracy 0.914\" >> results.md", "git commit -am \"Record accuracy at 20 percent noise\""],
+          "check": {"fileContains": {"path": "results.md", "text": "0.914"}, "clean": true, "minCommits": {"noise-20": 4}}
+        },
+        {
+          "goal": "Merge the experiment into main",
+          "say": "The experiment is worth keeping. `main` has not moved since you branched, so the merge is a fast-forward: Git slides the `main` label along the line. Then delete the branch label, which has done its job.",
+          "suggest": ["git switch main", "git merge noise-20", "git branch -d noise-20"],
+          "check": {"branch": "main", "branchMissing": "noise-20", "fileContains": {"path": "results.md", "text": "0.914"}, "minCommits": {"main": 4}},
+          "after": "Four commits on `main`, each one a state of the project you can return to."
+        }
+      ],
+      "outro": "A repository with a clean first commit, ignore rules that were there from the start, and one experiment on the record. Chapter two takes it to GitHub, where someone else can read it and push back."
+    },
+    {
+      "id": "capstone-intermediate",
+      "track": "intermediate",
+      "title": "Work where a reviewer can see",
+      "minutes": 12,
+      "intro": "So far the project lives on one laptop. In this chapter it gets a home on GitHub, a teammate, and its first pull request. Sam will change the same file you do, which is the normal state of shared work and nothing to dread.",
+      "steps": [
+        {
+          "goal": "Publish the repository",
+          "say": "You have created an empty repository named `noise-study` on GitHub. Tell your clone where it is, then push. `-u` records the link, so a bare `git push` knows where to go from now on.",
+          "suggest": ["git remote add origin git@github.com:you/noise-study.git", "git push -u origin main"],
+          "check": {"sameCommit": ["main", "server/main"]},
+          "after": "A second graph appeared: GitHub's copy. It has the same four commits."
+        },
+        {
+          "goal": "Do the next piece of work on a branch",
+          "say": "You are adding an evaluation script, `eval.py`. The evaluation needs longer training, so the config changes too: 10 epochs. One branch for one piece of work, and this one is `add-eval`.",
+          "suggest": ["git switch -c add-eval", "echo \"print('accuracy at each noise level')\" > eval.py", "printf \"model: small-cnn\\nlr: 0.01\\nnoise: 0.2\\nepochs: 10\\n\" > config.yaml", "git add .", "git commit -m \"Add evaluation script, train for 10 epochs\""],
+          "check": {"branch": "add-eval", "clean": true, "fileExists": "eval.py", "fileContains": {"path": "config.yaml", "text": "epochs: 10"}, "minCommits": {"add-eval": 5}},
+          "hint": "On a new branch named `add-eval`, create `eval.py`, change `epochs: 5` to `epochs: 10` in `config.yaml`, and commit both."
+        },
+        {
+          "goal": "Push it and open a pull request",
+          "say": "A pull request asks for the branch to be merged into `main`, and gives the change a page where it can be read and discussed first.",
+          "suggest": ["git push -u origin add-eval", "gh pr create --title \"Add evaluation script\" --body \"Evaluates accuracy at each noise level. Trains for 10 epochs.\""],
+          "check": {"prOpen": 1}
+        },
+        {
+          "goal": "Answer the review",
+          "say": "Sam reviews the pull request and writes: the config now trains for 10 epochs, so please rerun and record the new accuracy before this merges. How will you deliver that?",
+          "decide": [
+            {"text": "Commit the new result on `add-eval` and push. The open pull request updates itself", "verdict": "best", "feedback": "Right. A pull request follows its branch, so every push to `add-eval` appears in it, with the conversation and the earlier review intact. Reply to the comment once the commit is up, so the reviewer knows it was addressed."},
+            {"text": "Close the pull request and open a new one that includes the result", "verdict": "bad", "feedback": "The review, the comments and the link people already have would all be left behind on the closed one. A pull request is meant to change while it is open."},
+            {"text": "Amend the commit and force-push the branch", "verdict": "ok", "feedback": "It works, and some teams like the tidy single commit. On a branch under review it replaces the commit the reviewer has read, so they cannot see what changed since their last look. Add a commit now, and squash at merge time if you want one commit on `main`."},
+            {"text": "Push the result straight to `main` to save a round trip", "verdict": "bad", "feedback": "That skips the review the pull request exists for, and leaves the open pull request out of step with `main`. Keep the change on the branch that is being reviewed."}
+          ],
+          "after": "You will do exactly that in a moment. First, something else has happened on `main`."
+        },
+        {
+          "goal": "See why it cannot merge, and bring main in",
+          "say": "While you waited, Sam merged a change of their own to `main`: a fixed random seed, and 8 epochs. Look at the pull request, fetch, and merge `main` into your branch. Git will stop at the line you both changed.",
+          "suggest": ["gh pr view", "git fetch", "git merge origin/main"],
+          "check": {"merging": true, "conflicts": 1},
+          "before": ["!teammate msg=\"Fix the random seed\" file=config.yaml text=\"model: small-cnn\\nlr: 0.01\\nnoise: 0.2\\nepochs: 8\\nseed: 7\""],
+          "after": "`mergeable: CONFLICTING` on the pull request, then `CONFLICT` in the terminal. Both say the same thing: two people changed the `epochs` line, and Git will not choose between them."
+        },
+        {
+          "goal": "Resolve it and finish the merge",
+          "say": "Read the markers, then write the version that respects both changes: your 10 epochs, because the evaluation needs them, and Sam's seed. Stage the file to mark it resolved, and commit to complete the merge. You can also edit the file in the Files panel.",
+          "suggest": ["cat config.yaml", "printf \"model: small-cnn\\nlr: 0.01\\nnoise: 0.2\\nepochs: 10\\nseed: 7\\n\" > config.yaml", "git add config.yaml", "git commit"],
+          "check": {"merging": false, "parents": {"ref": "HEAD", "count": 2}, "clean": true, "fileContains": {"path": "config.yaml", "text": ["epochs: 10", "seed: 7"]}, "fileLacks": {"path": "config.yaml", "text": ["<<<<<<<", "=======", ">>>>>>>"]}},
+          "hint": "`config.yaml` must keep `epochs: 10` and `seed: 7` and lose all three marker lines. Then `git add config.yaml` and `git commit`.",
+          "after": "The merge commit has two parents, yours and Sam's. The right answer was neither side as written."
+        },
+        {
+          "goal": "Record the rerun, push, and merge",
+          "say": "Now answer the review: rerun under the merged config and record the number, 0.921, on the branch. Push, and the pull request shows the new commits and no conflict. Squash-merge it, so `main` gains one commit for the whole piece of work.",
+          "suggest": ["echo \"noise 0.2: accuracy 0.921 (seed 7, 10 epochs)\" >> results.md", "git commit -am \"Record accuracy with seed 7 and 10 epochs\"", "git push", "gh pr merge --squash --delete-branch"],
+          "check": {"prMerged": true, "branch": "main", "branchMissing": "add-eval", "fileContains": {"path": "results.md", "text": "0.921"}},
+          "after": "`main` has one new commit, `Add evaluation script (#1)`, and you are back on it with the branch cleaned up. That commit holds the code, the config and the number 0.921 together. Chapter four comes back for it."
+        }
+      ],
+      "outro": "The project now has a remote, a reviewed change and a resolved conflict in its history. Nothing in this chapter was unusual: it is what a working week looks like. Next, a machine starts checking each change before a person has to."
+    },
+    {
+      "id": "capstone-advanced",
+      "track": "advanced",
+      "title": "Let a machine check every change",
+      "minutes": 12,
+      "intro": "People forget to run things. A workflow does not. In this chapter you write the project's first GitHub Actions workflow, find out what the Workflow reader thinks of it, tighten it, and land it on `main` as one clean commit.",
+      "steps": [
+        {
+          "goal": "Write a first workflow on a branch",
+          "say": "A workflow is a YAML file in `.github/workflows`. This first draft, `ci.yml`, runs the evaluation script on every push. Write it by hand in the Files panel, or tap the command that writes it, and commit it on a branch named `add-ci`.",
+          "suggest": ["git switch -c add-ci", "mkdir -p .github/workflows", "printf \"name: CI\\non: push\\njobs:\\n  test:\\n    runs-on: ubuntu-latest\\n    steps:\\n      - uses: actions/checkout@v7\\n      - uses: actions/setup-python@v7\\n        with:\\n          python-version: 3.10\\n      - run: python eval.py\\n\" > .github/workflows/ci.yml", "git add .", "git commit -m \"Add CI workflow\""],
+          "check": {"branch": "add-ci", "clean": true, "fileContains": {"path": ".github/workflows/ci.yml", "text": "runs-on"}, "minCommits": {"add-ci": 7}},
+          "hint": "On a new branch named `add-ci`, create `.github/workflows/ci.yml` with a job that has `runs-on` and at least one step, then commit it.",
+          "after": "The file is committed. Whether it is a good workflow is a separate question, and the next two steps ask it."
+        },
+        {
+          "goal": "Decide what the workflow's token may do",
+          "say": "Every run is handed a token for the repository. Your draft does not say what the token may do, so it gets whatever the repository's default is. This job checks out the code and runs a script. What should the file declare?",
+          "decide": [
+            {"text": "`permissions:` with `contents: read`, at the top of the file", "verdict": "best", "feedback": "Right. The job reads the code and nothing else, so read access to contents is all it needs. Written in the file, the limit is visible in review and survives a change to the repository's default. A job that later needs more can ask for it by name."},
+            {"text": "`permissions: write-all`, so no step ever fails for lack of access", "verdict": "bad", "feedback": "A token that can write everything turns one compromised step into a compromised repository: a bad dependency could push commits or publish a release. Grant what the job uses. A step that fails for lack of access gives a clear error, and the fix is one line."},
+            {"text": "Nothing. New repositories default to a read-only token anyway", "verdict": "ok", "feedback": "Often true, and it is a setting someone can change for the whole repository or organization without touching this file. Older repositories default to read and write. Writing the limit into the workflow makes it certain, and reviewable."},
+            {"text": "Switch the trigger to `pull_request_target`, so the token works for forks", "verdict": "bad", "feedback": "That event runs with the repository's own token and secrets, even for a stranger's pull request. It exists for labeling and commenting. A workflow that checks out and runs the contributor's code under it hands them those privileges."}
+          ]
+        },
+        {
+          "goal": "Get it past the Workflow reader",
+          "say": "The reader flags two things in the draft: the token has no declared permissions, and `python-version: 3.10` without quotes is read by YAML as the number 3.1. Fix both. While you are there, run on pull requests as well as on pushes to `main`, so a change is checked before it merges, and give the job a time limit. Edit the file in the Files panel, or tap the command that rewrites it.",
+          "suggest": ["printf \"name: CI\\non:\\n  push:\\n    branches: [main]\\n  pull_request:\\npermissions:\\n  contents: read\\njobs:\\n  test:\\n    runs-on: ubuntu-latest\\n    timeout-minutes: 10\\n    steps:\\n      - uses: actions/checkout@v7\\n      - uses: actions/setup-python@v7\\n        with:\\n          python-version: '3.12'\\n      - run: python eval.py\\n\" > .github/workflows/ci.yml"],
+          "check": {"workflowClean": {"path": ".github/workflows/ci.yml"}},
+          "hint": "The step is done when the reader reports no errors and no warnings for `.github/workflows/ci.yml`. Put the version in quotes, add `permissions:` with `contents: read` at the top, and indent with spaces, never tabs.",
+          "after": "No errors and no warnings. Paste this file into the [Workflow reader](#workflow) any time to see which jobs it would run for a push, a pull request or a fork."
+        },
+        {
+          "goal": "Commit the fix as a fixup",
+          "say": "The repair belongs to the commit that added the workflow. `--fixup` records it as a follow-up to that commit and writes the message for you.",
+          "suggest": ["git add .", "git commit --fixup HEAD"],
+          "check": {"headMessage": "^fixup! Add CI workflow", "clean": true},
+          "after": "The message reads `fixup! Add CI workflow`. It is a note to Git about where this commit belongs."
+        },
+        {
+          "goal": "Fold it in before review",
+          "say": "Nobody has seen this branch yet, so its commits are yours to reshape. `--autosquash` reads the `fixup!` marker and arranges the plan. Open it, check that the fixup sits under the commit it repairs, and start the rebase.",
+          "suggest": ["git rebase -i --autosquash main"],
+          "plan": "default",
+          "check": {"rebasePlanOpen": false, "rebasing": false, "exactCommits": {"add-ci": 7}, "headMessage": "^Add CI workflow", "fileContains": {"path": ".github/workflows/ci.yml", "text": "contents: read"}, "not": {"reachable": {"ref": "HEAD", "message": "^fixup!"}}},
+          "hint": "Run the command, then select Start rebase in the plan editor without changing anything.",
+          "after": "One commit, containing the finished workflow. A reviewer reads the result, not the route you took to it."
+        },
+        {
+          "goal": "Push, open the pull request, merge",
+          "say": "Publish the branch, propose it, and merge it. On a real repository the workflow would now run on the pull request itself, and you would wait for its green check before merging.",
+          "suggest": ["git push -u origin add-ci", "gh pr create --title \"Add CI workflow\" --body \"Runs the evaluation script on pushes to main and on pull requests. Read-only token.\"", "gh pr merge --squash --delete-branch"],
+          "check": {"branch": "main", "branchMissing": "add-ci", "fileExists": ".github/workflows/ci.yml", "minCommits": {"main": 7}},
+          "after": "`main` has the workflow. From now on every pull request gets a run, and its result appears beside the Merge button."
+        },
+        {
+          "goal": "Make the check count",
+          "say": "The workflow reports pass or fail. As things stand, nothing stops someone from merging a pull request whose run failed. What makes the result binding?",
+          "decide": [
+            {"text": "A branch protection rule or ruleset on `main` that requires the `test` check to pass before merging", "verdict": "best", "feedback": "Right. A required status check turns the workflow from advice into a gate: the Merge button stays disabled until `test` succeeds. Add a required pull request to the same rule and nothing reaches `main` unchecked, your own changes included."},
+            {"text": "Review every pull request yourself and check the run by eye before approving", "verdict": "ok", "feedback": "It works while you are the only reviewer and you remember every time. It does not survive a second maintainer, a holiday or a deadline. The rule does the same job for everyone, including you on a bad day."},
+            {"text": "A line in the README asking people to wait for the green check", "verdict": "bad", "feedback": "It will be followed until the first deadline. A request relies on memory and goodwill at the moments both run short. If the check matters, let the repository enforce it."},
+            {"text": "Have the workflow push a revert whenever a run fails on `main`", "verdict": "bad", "feedback": "A workflow that writes to `main` needs a write token, which undoes the read-only limit you declared, and it acts after the bad change has landed. Stop the change at the pull request instead."}
+          ]
+        }
+      ],
+      "outro": "The project now tests itself on every proposed change, with a token that can only read. You also reshaped a branch before anyone saw it, the one time rewriting history costs nobody anything. The last chapter turns a commit into something a paper can point at."
+    },
+    {
+      "id": "capstone-expert",
+      "track": "expert",
+      "title": "Publish a version someone can cite",
+      "minutes": 10,
+      "intro": "A reader of your paper will see one number: 92.1 percent accuracy at 20 percent label noise. This chapter makes that number traceable. You find the exact commit that produced it, give that commit a permanent name, publish the name, and decide what must travel with it and what must protect it.",
+      "steps": [
+        {
+          "goal": "Find the commit behind the number",
+          "say": "Which commit recorded 0.921? `git log -- <path>` lists only the commits that changed one file, newest first.",
+          "suggest": ["git log --oneline -- results.md"],
+          "check": {"ran": "^git log .*-- results\\.md"},
+          "after": "Three commits touched `results.md`. The newest of them, `Add evaluation script (#1)`, added 0.921 together with the config that produced it. The CI commit came after it and changed nothing a run depends on."
+        },
+        {
+          "goal": "Tag that commit",
+          "say": "An annotated tag is a permanent name for one commit, and it carries its own message, author and date. The run that produced the number used the commit before the newest one, so that is the commit to name: `HEAD~1`. Call this first version `v0.1.0`.",
+          "suggest": ["git tag -a v0.1.0 HEAD~1 -m \"Noise study v0.1.0: accuracy 0.921 at 20 percent label noise\"", "git log --oneline -3"],
+          "check": {"tagAnnotated": "v0.1.0", "sameCommit": ["v0.1.0", "HEAD~1"], "ran": "^git log"},
+          "hint": "Create an annotated tag named `v0.1.0` on `HEAD~1` with `git tag -a` and a message, then look at the log.",
+          "after": "The log shows `tag: v0.1.0` on the evaluation commit, one below `main`. Branches move as work continues. A tag is meant to stay where you put it."
+        },
+        {
+          "goal": "Publish the tag",
+          "say": "Tags are not sent by an ordinary `git push`. Until you push it by name, `v0.1.0` exists only in this clone, and a link to it would lead nowhere.",
+          "suggest": ["git push origin v0.1.0"],
+          "check": {"tagPushed": "v0.1.0"},
+          "after": "GitHub has the tag. A release is made from it on the repository's Releases page, or with `gh release create v0.1.0`, and that is where the notes in the next step go."
+        },
+        {
+          "goal": "Decide what the release notes must record",
+          "say": "Someone reads the paper a year from now and wants to reproduce 92.1 percent. The release notes for `v0.1.0` are the first thing they will open. What must be in them?",
+          "decide": [
+            {"text": "The tag and commit id, the exact command, the config values (noise, seed, epochs), where to get the dataset and its checksum, the Python and package versions, and the number with its metric", "verdict": "best", "feedback": "Right. Each item removes one way a rerun can silently differ: other code, other settings, other data, other libraries, or another idea of what was measured. The dataset is ignored by Git for good reason, so the notes must say where it lives and how to verify a copy. A co-author or an auditor needs the same record."},
+            {"text": "A summary of what changed since the project started", "verdict": "ok", "feedback": "That is what release notes usually hold for software, and it helps a returning user. It does not let a stranger rebuild the result. A research release answers a different question: what exactly produced this number."},
+            {"text": "The accuracy and a thank-you to contributors. The code is in the repository", "verdict": "bad", "feedback": "The code is necessary and not sufficient. Without the seed, the data version and the library versions, a careful person can run your code faithfully, get a different number, and have no way to tell why."},
+            {"text": "Commit the checkpoint and the dataset to the repository, so nothing is missing", "verdict": "bad", "feedback": "A 120 MB checkpoint is over GitHub's 100 MB file limit, and large binaries weigh down every clone for good. Attach the checkpoint to the release as an asset or archive it with a DOI, and put the dataset's location and checksum in the notes."}
+          ]
+        },
+        {
+          "goal": "Decide what protects it",
+          "say": "Once the paper is out, this repository is evidence, and collaborators will keep working in it. Which rules does it need?",
+          "decide": [
+            {"text": "Require pull requests and the CI check on `main`, block force pushes, and add a tag rule so `v*` tags cannot be moved or deleted", "verdict": "best", "feedback": "Right. The branch rules keep every later change reviewed and tested. The tag rule protects the citation itself: a tag that can be moved would let `v0.1.0` point at different code from the code the paper used, with nothing to show it happened. Add a CODEOWNERS entry for the workflow files, so a change to the checks needs a second person."},
+            {"text": "Protect `main` and leave tags alone", "verdict": "ok", "feedback": "A good start, and it guards the code people are working on. It leaves the published version open: anyone with write access can delete `v0.1.0` and create it again somewhere else. For a cited result, the tag is the thing to protect."},
+            {"text": "Make every collaborator an admin, so nobody is ever blocked", "verdict": "bad", "feedback": "Admins can switch off every rule, change who has access and delete the repository. The more people hold that power, the less any rule means. Give write access for the work, and keep admin to two people so that one is always reachable."},
+            {"text": "Nothing. It is a small research repository and everyone is careful", "verdict": "bad", "feedback": "Small repositories are where one mistaken force push removes the only copy of something. Rules take a few minutes to set up and cost nothing afterward. They also let you show a reviewer or an auditor that the published version could not have been quietly changed."}
+          ]
+        },
+        {
+          "goal": "Read the record you built",
+          "say": "Seven commits and one tag. Read the log from the bottom up: it is the story of the project, in the order it happened.",
+          "suggest": ["git log --oneline", "git tag"],
+          "check": {"ran": "^git tag"}
+        }
+      ],
+      "outro": "From an untracked folder to a tagged, published, reproducible result. Every state the project passed through is still there, and the one that matters has a name that will not move."
+    }
+  ],
+  "outro": "You have used every layer of this guide on one project: snapshots and branches, a remote and a review, automation with least privilege, and a release with the rules that protect it. Your own research repository can follow the same path, one chapter at a time."
+}

@@ -157,6 +157,7 @@ test('a release tag can be required to be annotated', () => {
 
 const labs = content('labs.json');
 const incidents = labs.filter(l => l.kind === 'incident');
+const capstone = content('capstone.json');
 const tracks = content('tracks.json').tracks;
 
 test('there are three incidents, each a mix of commands and decisions that ends with the team', () => {
@@ -186,8 +187,24 @@ test('in the leaked-secret incident, revoking comes before any cleanup command',
   for (const choice of first.decide.filter(c => /force-push|new commit/i.test(c.text))) assert.equal(choice.verdict, 'bad');
 });
 
+test('the capstone is four chapters, one per track, in order, carried by one repository', () => {
+  assert.deepEqual(capstone.chapters.map(c => c.id), ['capstone-basics', 'capstone-intermediate', 'capstone-advanced', 'capstone-expert']);
+  assert.deepEqual(capstone.chapters.map(c => c.track), tracks.map(t => t.id));
+  for (const chapter of capstone.chapters) {
+    assert.ok(chapter.steps.length >= 6 && chapter.steps.length <= 8, `${chapter.id} has ${chapter.steps.length} steps`);
+    for (const step of chapter.steps.filter(s => !s.decide)) assert.ok(step.suggest.length <= 5, `${chapter.id} "${step.goal}" asks for ${step.suggest.length} taps`);
+  }
+  const all = capstone.chapters.flatMap(c => c.steps);
+  const checks = JSON.stringify(all.map(s => s.check || {}));
+  assert.match(checks, /"workflowClean"/, 'a step requires a workflow the Workflow reader accepts');
+  assert.match(checks, /"tagPushed"/, 'a step requires the release tag to reach GitHub');
+  assert.ok(capstone.chapters[2].steps.some(s => s.decide && /permission|token/i.test(s.say)), 'the CI chapter asks about the token');
+  // the story starts before Git: the setup creates files and never runs git
+  assert.ok(capstone.setup.every(line => !/^git /.test(line)));
+});
+
 test('no example key in the content has the shape of a real provider token', () => {
-  const text = JSON.stringify(labs);
+  const text = JSON.stringify(labs) + JSON.stringify(capstone);
   // the made-up tracker format is the only token-like text the content may hold
   for (const real of [/gh[pousr]_[A-Za-z0-9]{20,}/, /github_pat_/, /AKIA[0-9A-Z]{12,}/, /sk-[A-Za-z0-9]{20,}/, /xox[abp]-/, /AIza[0-9A-Za-z_-]{20,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/]) {
     assert.doesNotMatch(text, real);
@@ -249,3 +266,18 @@ test('broken main: only a revert of the merge, keeping the mainline, passes', ()
   assert.equal(passes(setup, steps, 3, ['printf "model: resnet18\\nlr: 0.001\\nbatch_size: 64\\n" > config.yaml', 'git commit -am "Lower batch size"']), false);
 });
 
+test('capstone: a hand-written answer passes where it is right, and the shortcuts do not', () => {
+  const steps = capstone.chapters.flatMap(c => c.steps), setup = capstone.setup;
+  const at = (chapter, step) => capstone.chapters.slice(0, chapter - 1).reduce((n, c) => n + c.steps.length, 0) + step;
+  assert.equal(passes(setup, steps, at(1, 2), ['echo "*.npz" > .gitignore', 'echo "*.pt" >> .gitignore']), true, 'ignoring by extension keeps the same files out');
+  assert.equal(passes(setup, steps, at(1, 3), ['git add .', 'git add -f data/digits.npz', 'git commit -m "Start"']), false, 'the dataset must stay out of the first commit');
+  assert.equal(passes(setup, steps, at(2, 6), ['printf "model: small-cnn\\nlr: 0.01\\nnoise: 0.2\\nseed: 7\\nepochs: 10\\n" > config.yaml', 'git add .', 'git commit -m "Merge main"']), true);
+  assert.equal(passes(setup, steps, at(2, 6), ['printf "model: small-cnn\\nlr: 0.01\\nnoise: 0.2\\nepochs: 8\\nseed: 7\\n" > config.yaml', 'git add .', 'git commit']), false, 'taking one side whole loses the other change');
+  const byHand = 'printf "name: CI\\non: [push, pull_request]\\n\\npermissions:\\n  contents: read\\n\\njobs:\\n  test:\\n    runs-on: ubuntu-latest\\n    timeout-minutes: 15\\n    steps:\\n      - uses: actions/checkout@v7\\n      - run: python eval.py\\n" > .github/workflows/ci.yml';
+  assert.equal(passes(setup, steps, at(3, 3), [byHand]), true, 'any workflow the reader accepts will do');
+  assert.equal(passes(setup, steps, at(3, 3), ['echo "# checked" >> .github/workflows/ci.yml']), false, 'the draft still has its two warnings');
+  assert.equal(passes(setup, steps, at(4, 2), ['git tag -a v0.1.0 -m "First version"', 'git log --oneline -3']), false, 'the newest commit is not the one the run used');
+  assert.equal(passes(setup, steps, at(4, 2), ['git tag v0.1.0 HEAD~1', 'git log --oneline -3']), false, 'a release tag is annotated');
+  assert.equal(passes(setup, steps, at(4, 3), ['git push']), false, 'a plain push does not send tags');
+  assert.equal(passes(setup, steps, at(4, 3), ['git push --tags']), true);
+});
