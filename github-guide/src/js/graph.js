@@ -167,6 +167,12 @@
     }));
   }
 
+  /** One line under a graph that has dashed commits, saying what the dashes mean. */
+  function ghostKey() {
+    return GG.h('p.graph-key', null, GG.h('span.g-mark', { 'aria-hidden': 'true' }),
+      GG.h('span', null, 'Dashed: a commit that no branch or tag leads to any more. Git keeps it for a while, so it can still be recovered.'));
+  }
+
   /**
    * Draw a graph and keep hold of its parts.
    * opts: {caption, title, scrollEnd, hideIds}
@@ -225,6 +231,7 @@
     parts.fig = GG.h('figure.graph', null,
       opts.title ? GG.h('div.xs.muted.mono', { style: 'margin-bottom:.35rem' }, opts.title) : null,
       parts.scroller,
+      L.nodes.some(function (n) { return n.c.ghost; }) ? ghostKey() : null,
       opts.caption ? GG.h('figcaption', null, GG.inline(opts.caption)) : null,
       parts.details
     );

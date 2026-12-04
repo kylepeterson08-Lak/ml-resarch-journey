@@ -268,6 +268,8 @@ figure.graph details ul { margin-top: 0.4rem; }
 .g-pill.is-tag rect { fill: var(--warn-bg); stroke: var(--warn); }
 .g-ring { fill: none; stroke: var(--ink); stroke-width: 2; }
 .g-hi { fill: none; stroke: var(--focus); stroke-width: 3; stroke-dasharray: 2 3; }
+figure.graph .graph-key { display: flex; gap: 0.45rem; align-items: flex-start; margin: 0.5rem 0 0; max-width: 44rem; font-size: var(--t-xs); color: var(--ink-2); }
+.graph-key .g-mark { flex: none; width: 0.8rem; height: 0.8rem; margin-top: 0.32em; border: 1.5px dashed var(--ink-2); border-radius: 50%; }
 
 /* ---------- Quiz, checklist ---------- */
 

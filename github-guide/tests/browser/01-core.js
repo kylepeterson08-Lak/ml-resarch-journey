@@ -336,6 +336,19 @@ const SMALL_TARGETS = () => {
   await phone.locator('.suggest .chip').first().tap();
   check('phone: tapping a suggested command runs it', /\* main/.test(await phone.locator('.term-out').textContent()));
   await phone.screenshot({ path: SHOTS + '/v2-phone-lab.png' });
+
+  // A new page starts at its top at once: no glide through a page nobody has read yet.
+  await phone.goto(BASE + '#' + await phone.evaluate(() => window.GG.app.order[0]));
+  await phone.waitForSelector('.lesson-nav .spread a.btn');
+  const onward = phone.locator('.lesson-nav .spread a.btn').last();
+  await onward.scrollIntoViewIfNeeded();
+  await phone.waitForTimeout(700);
+  const deep = await phone.evaluate(() => Math.round(window.scrollY));
+  const leaving = await phone.locator('.lesson h1').textContent();
+  await onward.tap();
+  await phone.waitForFunction(t => { const h1 = document.querySelector('.lesson h1'); return h1 && h1.textContent !== t; }, leaving);
+  const landed = await phone.evaluate(() => Math.round(window.scrollY));
+  check('phone: the next page starts at its top at once', deep > 1000 && landed === 0, 'left from ' + deep + ', landed at ' + landed);
   check('no page errors on phone', perrors.length === 0, perrors.join(' | '));
   await pctx.close();
   await browser.close();

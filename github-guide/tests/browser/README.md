@@ -24,7 +24,7 @@ node github-guide/tests/browser/run.js --verbose   # also print the checks that 
 SHOTS=/some/folder node github-guide/tests/browser/run.js   # where screenshots go
 ```
 
-A full run takes about ten minutes.
+A full run takes a few minutes: about three on the machine these were written on.
 
 ## What they need
 

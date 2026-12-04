@@ -114,6 +114,7 @@ function withTestContent() {
 
   // a rebase is played commit by commit
   await go(page, 'lab-merge-strategies', '.suggest .chip');
+  check('a graph with nothing abandoned has no key for dashed commits', await page.locator('.lab-graphs .graph-key').count() === 0);
   let sawReplay = false;
   for (let step = 0; step < 9 && !sawReplay; step++) {
     const n = await page.locator('.suggest .chip').count();
@@ -131,6 +132,8 @@ function withTestContent() {
   const rebaseTold = await toldText(page);
   check('a rebase is narrated one replayed commit at a time', sawReplay && /Replays “/.test(rebaseTold) && /new parent, new id/.test(rebaseTold), rebaseTold);
   check('and ends by saying what became unreachable', /no longer reachable|different line of history/.test(rebaseTold), rebaseTold);
+  const keyText = await page.locator('.lab-graphs .graph-key').count() ? await page.locator('.lab-graphs .graph-key').first().textContent() : '';
+  check('once commits are abandoned, the graph says what its dashed circles mean', await page.locator('.lab-graphs .g-ghost').count() > 0 && /^Dashed: a commit that no branch or tag leads to/.test(keyText), keyText);
   await page.screenshot({ path: SHOTS + '/r3-desktop-lab-rebase.png' });
 
   // decisions

@@ -183,7 +183,9 @@
     applyPrefs();
     markNav();
     if (navigated) {
-      window.scrollTo(0, 0);
+      // A new page starts at its top at once. Gliding there would fly the reader past
+      // a page they have not read yet, so this one scroll is never animated.
+      try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
       // Move keyboard and screen-reader focus to the new page's heading.
       var heading = main.querySelector('h1');
       if (heading && !firstRender) {

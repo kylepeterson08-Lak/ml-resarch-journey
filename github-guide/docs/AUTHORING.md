@@ -124,7 +124,9 @@ Use a mix. Every lesson needs at least one visual block (`graph`, `flow`,
 - `graph`: list commits oldest first. Each parent must already be listed.
   Optional `msg` per commit, `tags`, `highlight` (commit ids to emphasize),
   and `ghost: true` on a commit that is no longer reachable. `head` is a
-  branch name, or a commit id for a detached HEAD.
+  branch name, or a commit id for a detached HEAD. A ghost commit is drawn
+  dashed, and any graph that has one gets a line under it saying what the
+  dashes mean, so the caption does not have to.
 - `reveal`: a predict-then-check prompt. Ask something the reader can reason
   out, then explain the answer.
 

@@ -140,8 +140,8 @@ node --test github-guide/tests/*.test.js
 
 A second set of checks opens the built site in a real browser, on a
 desktop-sized and a phone-sized screen, and uses it: every lab from first
-step to last, the capstone, notes, the Today page. They need Playwright and
-take about ten minutes, so they are run by hand and are not in CI. See
+step to last, the capstone, notes, the Today page. They need Playwright with
+a browser and take a few minutes, so they are run by hand and are not in CI yet. See
 [`tests/browser/README.md`](tests/browser/README.md).
 
 ```bash
