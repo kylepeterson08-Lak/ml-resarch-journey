@@ -163,6 +163,10 @@ function standIn(sha) {
 
   const phone = await open({ ...devices['iPhone 15'] });
   await go(phone, 'capstone', '.chapters li');
+  await phone.locator('.capstone button', { hasText: /Begin the project|Continue the project/ }).tap();
+  await phone.waitForTimeout(900);
+  const stepTop = await phone.evaluate(() => Math.round(document.querySelector('.lab-step').getBoundingClientRect().top));
+  check('phone: one button brings the workbench up from below the chapter list', stepTop >= 40 && stepTop <= 140 && await phone.evaluate(() => document.activeElement && document.activeElement.matches('.lab-step h2')), 'step panel top at ' + stepTop);
   await phone.locator('.suggest .chip').first().tap();
   await phone.waitForTimeout(500);
   check('phone: the capstone fits the screen', await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 1);

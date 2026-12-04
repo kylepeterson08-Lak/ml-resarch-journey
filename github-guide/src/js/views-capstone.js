@@ -98,8 +98,9 @@
     var goBtn = h('button.btn.primary', { type: 'button', onclick: function () {
       var step = bench.el.querySelector('.lab-step'), heading = step && step.querySelector('h2');
       if (!step) return;
-      step.scrollIntoView({ block: 'start' });
-      window.scrollBy(0, -80);   // clear the bar at the top of the page
+      // One scroll to one place, 80px short of the panel so the bar at the top does not cover it.
+      // (Two scroll calls in a row would cancel each other where scrolling is animated.)
+      window.scrollTo(0, Math.max(0, step.getBoundingClientRect().top + window.scrollY - 80));
       if (heading) { heading.setAttribute('tabindex', '-1'); heading.focus({ preventScroll: true }); }
     } }, GG.icon('right'), at > 0 ? 'Continue the project' : 'Begin the project');
 
