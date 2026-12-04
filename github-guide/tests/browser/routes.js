@@ -11,7 +11,7 @@ const content = JSON.parse(fs.readFileSync(DIST + '/data/content.json', 'utf8'))
 (async () => {
   const browser = await chromium.launch();
   const problems = [];
-  const routes = ['home', 'lab', 'drills', 'cards', 'cheatsheet', 'glossary', 'progress', 'placement', 'about']
+  const routes = ['home', 'today', 'lab', 'capstone', 'workflow', 'drills', 'cards', 'cheatsheet', 'glossary', 'notes', 'progress', 'placement', 'about']
     .concat(content.tracks.map(t => 'track-' + t.id))
     .concat(Object.keys(content.lessons))
     .concat(content.labs.map(l => l.id))

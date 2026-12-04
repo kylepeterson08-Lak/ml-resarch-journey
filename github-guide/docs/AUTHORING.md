@@ -170,6 +170,24 @@ Official sources only: `docs.github.com`, `git-scm.com`, `cli.github.com`,
 `code.visualstudio.com` and the other hosts listed in `tools/validate.py`.
 Prefer a stable section page over a deep link you are unsure of.
 
+### Terms the reader can tap
+
+Every `term` a lesson defines becomes tappable wherever it turns up in the
+prose of any lesson: the first use in each part gets a dotted underline and
+opens the definition in place. You do not mark anything up. Three things are
+worth knowing when you write:
+
+- **Bold text is never made tappable.** Bold marks a GitHub button or tab, or
+  a word you are introducing. Put a term in plain text where you want it
+  tappable.
+- **Code, links, headings, tables and the quiz are left alone.**
+- **Words with an everyday sense are restricted.** Terms such as "step",
+  "team" and "review" are tappable only in the lesson that defines them, so
+  the ordinary sense elsewhere is not mistaken for the term. The lists
+  `EVERYDAY`, `CORE` and `SINGULAR_ONLY` in `src/js/terms.js` hold these
+  choices, and a test fails if a listed word stops being a glossary term. If
+  you add a term that is also a common word, add it to `EVERYDAY`.
+
 ## Drills
 
 A drill is a short incident with decision points. File:

@@ -113,7 +113,10 @@
         h('h1', null, cap.title),
         h('p.lede', null, GG.inline(cap.intro)),
         h('nav.stack', { 'aria-label': 'Chapters' }, chapterList),
-        h('p.xs.muted', null, 'The project\u2019s repository is saved on this device after every step, so you can stop anywhere and come back. \u201cStart here\u201d sets the repository up as the earlier chapters would have left it.'),
+        h('p.xs.muted', null, (GG.store.isPersistent()
+          ? 'The project\u2019s repository is saved on this device after every step, so you can stop anywhere and come back.'
+          : 'This browser is not letting the guide save, so the project lasts only until you close this page.') +
+          ' \u201cStart here\u201d sets the repository up as the earlier chapters would have left it.'),
         h('div.row', null, goBtn, confirmBox)),
       bench.el);
   };

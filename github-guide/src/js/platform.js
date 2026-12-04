@@ -205,33 +205,39 @@
 
   // ---------------------------------------------------------------- save a file
 
-  var hostSave = null;
-  cap('downloads').then(function (downloads) {
-    if (downloads && typeof downloads.save === 'function') hostSave = downloads;
+  var downloadsReady = cap('downloads').then(function (downloads) {
+    return downloads && typeof downloads.save === 'function' ? downloads : null;
   });
 
   /**
    * Offer a text file to the learner. Inside a host that manages downloads the
-   * host asks first; elsewhere the browser saves it directly.
+   * host asks first; on an ordinary page the browser saves it directly.
    * Resolves 'saved', 'declined' or 'failed'. Call from a click.
+   *
+   * A page inside someone else's frame cannot start a download by itself: the
+   * frame ignores it without an error. So without the host's help, a framed
+   * page reports 'failed' instead of claiming a save it cannot see.
    */
   platform.save = function (filename, text) {
-    if (hostSave) {
-      return hostSave.save({ filename: filename, data: String(text) }).then(function () { return 'saved'; }, function (err) {
-        return err && err.code === 'declined' ? 'declined' : 'failed';
-      });
-    }
-    try {
-      var url = URL.createObjectURL(new Blob([String(text)], { type: 'text/plain;charset=utf-8' }));
-      var a = GG.h('a', { href: url, download: filename, style: 'display:none' });
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-      return Promise.resolve('saved');
-    } catch (e) {
-      return Promise.resolve('failed');
-    }
+    return downloadsReady.then(function (host) {
+      if (host) {
+        return host.save({ filename: filename, data: String(text) }).then(function () { return 'saved'; }, function (err) {
+          return err && err.code === 'declined' ? 'declined' : 'failed';
+        });
+      }
+      if (GG.framed) return 'failed';
+      try {
+        var url = URL.createObjectURL(new Blob([String(text)], { type: 'text/plain;charset=utf-8' }));
+        var a = GG.h('a', { href: url, download: filename, style: 'display:none' });
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+        return 'saved';
+      } catch (e) {
+        return 'failed';
+      }
+    });
   };
 
   // ---------------------------------------------------------------- progress sync
